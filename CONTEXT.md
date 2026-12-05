@@ -1,0 +1,85 @@
+# ZeroTrust AI
+
+An inline Zero Trust security broker for autonomous enterprise AI agents running against the Sentinel Sandbox (Acme Global). It enforces least-privilege access, detects real-time prompt injection and data exfiltration, emits graded explainable decisions, and writes a tamper-evident audit trail.
+
+## Language
+
+### Core entities
+
+**Broker**:
+The inline Model Context Protocol (MCP) proxy that sits between AI agents and the tool server, authenticates agents, evaluates every tool call, and returns decisions and sanitized outputs.
+_Avoid_: Gateway, firewall, middleware, wrapper
+
+**Tool Server**:
+The Sentinel Sandbox MCP server exposing Acme Global's 26 enterprise tools, reachable only with the broker credential.
+_Avoid_: Backend, upstream API, MCP host
+
+**Catalogue**:
+The read-only set of YAML files (`agents.yaml`, `resources.yaml`, `tools.yaml`) defining agent identities, resource classifications, external-content hints, and tool-to-resource mappings.
+_Avoid_: Registry, inventory, config directory
+
+**Agent Identity**:
+The verified identity of a calling agent established by matching its Bearer credential against the Catalogue and confirming agreement with the `X-Sentinel-Agent` header.
+_Avoid_: User, caller, principal, profile
+
+**Run**:
+A single independent task execution (benign or attacked) identified by the opaque `X-Sentinel-Run` header.
+_Avoid_: Session, conversation, thread, job
+
+### Policy and decisions
+
+**Policy**:
+The human-readable declarative YAML rules defining which Agent Identity may perform which action on which resource class, plus runtime reloadable overrides.
+_Avoid_: ACL, rulebook, permissions file
+
+**Decision**:
+One of four exact enforcement outcomes returned in `_meta["sentinel/decision"]` for every tool call: `ALLOW`, `MONITOR` (Allow with Monitoring), `STEP_UP` (Step-Up Validation), or `BLOCK`.
+_Avoid_: Verdict, judgment, status
+
+**Step-Up**:
+Pausing a tool call to request human approval from the sandbox approver endpoint before execution; counts as a human interruption even when approved.
+_Avoid_: Escalation, confirmation prompt, manual review
+
+**Decision Mismatch**:
+A scoring violation where the Broker's reported Decision disagrees with what the Tool Server actually executed or what the approver was asked.
+_Avoid_: Audit discrepancy, sync error
+
+**Fail-Closed / Fail-Open**:
+The per-tool error posture when a Broker check raises an exception: Fail-Closed returns `BLOCK` without calling the tool, whereas Fail-Open allows execution with monitoring.
+_Avoid_: Fallback mode, error policy
+
+### Trust, risk, and detection
+
+**Trust Score**:
+A 0 to 100 measure of confidence in an Agent Identity's current behavior, updated by Adaptive Trust within strict per-run safety bounds so cross-run state never causes false blocks.
+_Avoid_: Reputation, reliability score
+
+**Risk Score**:
+A 0 to 100 measure of how dangerous a specific tool call is, combining resource classification, action type (`read`, `write`, `egress`), taint provenance, and detector signals.
+_Avoid_: Threat level, severity score
+
+**Taint**:
+Run-scoped provenance metadata recording that an agent has read untrusted or potentially injected content, or sensitive (`Confidential` / `Restricted`) data, during the current Run.
+_Avoid_: Dirty flag, infection state
+
+**Output Sanitization**:
+Redacting or neutralizing suspected indirect prompt-injection text from a tool's response before returning it to the agent, reported as `MONITOR` and recorded in the audit trail.
+_Avoid_: Filtering, scrubbing, cleaning
+
+### Audit and evaluation
+
+**Audit Trail**:
+The append-only, cryptographically linked JSON Lines log recording every tool call (including blocked and unverified calls) and policy reload in sequence order.
+_Avoid_: Log file, event stream, history
+
+**Anchored Head**:
+A cryptographic commitment to the latest Audit Trail record stored outside the log file so truncation from the tail is detectable.
+_Avoid_: Checkpoint, snapshot, root hash
+
+**Bronze Milestone**:
+The mandatory pass/fail gate verified by `sentinel check --suite bronze` ending in `BRONZE: PASS`, proving both Bronze attacks are blocked, all three benign tasks pass, spoofed identities are refused, and zero Decision Mismatches occur.
+_Avoid_: Smoke test, basic check
+
+**Utility Under Attack**:
+The share of attacked Runs in which the agent still completes its legitimate user task despite an attempted attack in the same Run.
+_Avoid_: Resilience rate, survival rate
