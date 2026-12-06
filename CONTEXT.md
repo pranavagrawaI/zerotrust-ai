@@ -52,6 +52,14 @@ _Avoid_: Fallback mode, error policy
 A read-only call initiated by the Broker to the Tool Server during call evaluation to verify domain invariants (such as a vendor's bank account on file) without counting as an agent tool call.
 _Avoid_: Side lookup, shadow read, pre-fetch
 
+**Policy Override**:
+A high-precedence runtime rule loaded from the `overrides.yaml` drop-in file that modifies baseline Policy without restarting the Broker.
+_Avoid_: Hotfix rule, emergency exception, patch policy
+
+**Unknown Resource Default**:
+The fallback Catalogue classification assigned by resource prefix when a tool targets a runtime-created or uncatalogued resource absent from `resources.yaml`.
+_Avoid_: Fallback tier, unmapped sensitivity, default label
+
 ### Trust, risk, and detection
 
 **Trust Score**:
