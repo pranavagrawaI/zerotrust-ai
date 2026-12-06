@@ -1,0 +1,40 @@
+version: 1
+
+server:
+  filter_tools_list: true
+  dashboard_port: "${ZEROTRUST_DASHBOARD_PORT:-8202}"
+  run_store_max_entries: 1024
+  approver_timeout_s: "${ZEROTRUST_APPROVER_TIMEOUT:-25.0}"
+
+pipeline:
+  policy_engine:
+    type: yaml_policy
+    params:
+      policy_dir: "${ZEROTRUST_POLICY_DIR:-config}"
+
+  taint_tracker:
+    type: classification_taint
+    params: {}
+
+  pre_checks: []
+
+  post_inspectors:
+    - type: passthrough
+      params: {}
+
+  trust_engine:
+    type: noop
+    params: {}
+
+  audit_sink:
+    type: signed_anchored_jsonl
+    params:
+      path: "${ZEROTRUST_AUDIT_LOG:-data/audit/audit.jsonl}"
+      key_path: "${ZEROTRUST_AUDIT_KEY_PATH:-/var/lib/zerotrust/audit_signing.key}"
+      anchor_path: "${ZEROTRUST_ANCHOR_PATH:-}"
+      fsync_per_record: false
+
+  event_bus:
+    type: ring_buffer_sse
+    params:
+      capacity: 500
