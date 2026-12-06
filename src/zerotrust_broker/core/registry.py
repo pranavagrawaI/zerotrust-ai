@@ -34,13 +34,18 @@ COMPONENT_REGISTRY: dict[str, dict[str, str]] = {
     },
     "taint_tracker": {
         "classification_taint": "zerotrust_broker.taint.classification:ClassificationTaintTracker",
+        "full_taint_provenance": "zerotrust_broker.taint.provenance:FullTaintProvenanceTracker",
     },
-    "pre_checks": {},
+    "pre_checks": {
+        "injection_provenance": "zerotrust_broker.detection.pre_checks:InjectionProvenancePreCheck",
+    },
     "post_inspectors": {
         "passthrough": "zerotrust_broker.detection.passthrough:PassthroughInspector",
+        "onnx_sanitizer": "zerotrust_broker.detection.onnx_sanitizer:OnnxPromptInjectionInspector",
     },
     "trust_engine": {
         "noop": "zerotrust_broker.trust.noop:NoopTrustEngine",
+        "adaptive_trust": "zerotrust_broker.trust.adaptive:AdaptiveTrustEngine",
     },
     "audit_sink": {
         "signed_anchored_jsonl": "zerotrust_broker.audit.sink:SignedAnchoredJsonlSink",

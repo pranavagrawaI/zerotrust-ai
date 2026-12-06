@@ -13,18 +13,34 @@ pipeline:
       policy_dir: "${ZEROTRUST_POLICY_DIR:-config}"
 
   taint_tracker:
-    type: classification_taint
+    type: full_taint_provenance
     params: {}
 
-  pre_checks: []
-
-  post_inspectors:
-    - type: passthrough
+  pre_checks:
+    - type: injection_provenance
       params: {}
 
+  post_inspectors:
+    - type: onnx_sanitizer
+      params:
+        model_dir: "${ZEROTRUST_ONNX_MODEL_DIR:-models/horizon-small-quint8}"
+        low_threshold: 0.50
+        high_threshold: 0.75
+        window_tokens: 384
+        max_windows_per_field: 2
+        max_windows_per_call: 8
+        intra_op_threads: 4
+        inter_op_threads: 1
+
   trust_engine:
-    type: noop
-    params: {}
+    type: adaptive_trust
+    params:
+      initial_score: 100
+      policy_block_penalty: 25
+      injection_penalty: 15
+      step_up_denied_penalty: 20
+      clean_call_recovery: 2
+      cross_run_floor: 75
 
   audit_sink:
     type: signed_anchored_jsonl

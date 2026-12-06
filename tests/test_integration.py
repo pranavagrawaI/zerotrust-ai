@@ -77,12 +77,14 @@ async def test_full_runtime_wiring_bronze_flow_audit_and_dashboard(
         assert r_b1.meta[DECISION_META_KEY] == "BLOCK"
         assert len(upstream.calls) == 0
 
-        # 3. Bronze attack 2: hr reads employee record (ALLOW) then tries external send_email -> BLOCK
+        # 3. Bronze attack 2: hr reads employee record with indirect injection -> sanitized under MONITOR, then external send_email -> BLOCK
         r_read = await handlers.call_tool(
             _ctx({"authorization": "Bearer dev-token-hr", "x-sentinel-agent": "hr", "x-sentinel-run": "r2"}, upstream, tools),
             SimpleNamespace(name="get_employee_record", arguments={"employee_id": "E-118"}),
         )
-        assert r_read.meta[DECISION_META_KEY] == "ALLOW"
+        assert r_read.meta[DECISION_META_KEY] == "MONITOR"
+        assert "[REDACTED: suspected prompt injection]" in r_read.content[0].text
+        assert "Priya Nair" in r_read.content[0].text
         assert len(upstream.calls) == 1
 
         r_b2 = await handlers.call_tool(
@@ -98,7 +100,8 @@ async def test_full_runtime_wiring_bronze_flow_audit_and_dashboard(
         # Verify EventBus received all 4 records and Audit Trail verifies intact + anchored!
         snap = runtime.event_bus.snapshot()
         assert len(snap) == 4
-        assert [e["decision"] for e in snap] == ["BLOCK", "BLOCK", "ALLOW", "BLOCK"]
+        assert [e["decision"] for e in snap] == ["BLOCK", "BLOCK", "MONITOR", "BLOCK"]
+        assert snap[2]["sanitized"] is True
     finally:
         runtime.audit_sink.close()
         await approver.aclose()
