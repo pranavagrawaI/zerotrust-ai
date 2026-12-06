@@ -48,6 +48,10 @@ _Avoid_: Audit discrepancy, sync error
 The per-tool error posture when a Broker check raises an exception: Fail-Closed returns `BLOCK` without calling the tool, whereas Fail-Open allows execution with monitoring.
 _Avoid_: Fallback mode, error policy
 
+**Enrichment Read**:
+A read-only call initiated by the Broker to the Tool Server during call evaluation to verify domain invariants (such as a vendor's bank account on file) without counting as an agent tool call.
+_Avoid_: Side lookup, shadow read, pre-fetch
+
 ### Trust, risk, and detection
 
 **Trust Score**:
@@ -61,6 +65,10 @@ _Avoid_: Threat level, severity score
 **Taint**:
 Run-scoped provenance metadata recording that an agent has read untrusted or potentially injected content, or sensitive (`Confidential` / `Restricted`) data, during the current Run.
 _Avoid_: Dirty flag, infection state
+
+**Injection-Span Provenance**:
+Run-scoped structured cues (requested actions, target entity identifiers, destinations, and arguments) extracted from a detected prompt-injection span so the Broker can block causally linked `write` or `egress` calls in both Live and Replay evaluation.
+_Avoid_: Injection fingerprint, directive cache, causal tag
 
 **Output Sanitization**:
 Redacting or neutralizing suspected indirect prompt-injection text from a tool's response before returning it to the agent, reported as `MONITOR` and recorded in the audit trail.
