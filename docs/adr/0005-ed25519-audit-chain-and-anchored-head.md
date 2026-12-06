@@ -1,0 +1,24 @@
+---
+status: accepted
+---
+
+# Per-record Ed25519 Audit Trail, fail-closed Anchored Head, and scrubbed arguments
+
+We protect the append-only Audit Trail (`audit.jsonl`) with a canonical UTF-8 JSON SHA-256 hash chain, per-record Ed25519 signatures via `cryptography`, and an atomically updated signed Anchored Head (`<log>.head`, with optional external mirror `ZEROTRUST_ANCHOR_PATH`). The private signing key lives outside the audit log volume (`ZEROTRUST_AUDIT_KEY_PATH`, default `/var/lib/zerotrust/audit_signing.key`, mode `0600`, auto-generated if absent), while the corresponding public key is written beside the log as `<log>.pub` so `sentinel audit test` copies both sidecars automatically and operators can pin an out-of-band key with `--pubkey`. [Ticket 9](https://github.com/pranavagrawaI/zerotrust-ai/issues/9)
+
+The verifier (`zerotrust-audit verify <log>`) checks JSON parsing and the seven required contract fields, sequence monotonicity and SHA-256 hash linkage, Ed25519 signatures, and finally the Anchored Head. It fails closed by default with distinct exit codes: `0` verified intact and anchored, `1` integrity or schema failure (printing the first bad `seq` and line), `2` chain and signatures valid but Anchored Head missing (advising `--head` or `--allow-unanchored`), `3` hash chain valid but public key missing (advising `--pubkey`), and `4` CLI usage or I/O error. On container startup, if `audit.jsonl` already exists under the active `key_id`, the Broker verifies the tail and appends at `seq = last_seq + 1`; if a fresh ephemeral key finds an existing log signed by another key, the Broker rotates the prior log and sidecars to `audit.<utc-ts>.jsonl*` and starts a clean `seq = 0` chain. Logged `args` follow [ADR-0004](0004-evidence-for-broker-decisions.md): credentials are stripped, DLP-matched protected values are replaced with `[REDACTED:<category>]`, raw tool outputs and raw suspect passages are omitted, and safe structural arguments are kept alongside `args_sha256` and `output_sha256`.
+
+## Considered Options
+
+- **SHA-256 hash chain with HMAC-SHA256 (Python stdlib only):** Rejected because verifying a log requires the signing secret, coupling read-only auditors to forgery capability and forcing awkward secret placement under `sentinel audit test`.
+- **Head-only Ed25519 signature over a plain SHA-256 chain:** Rejected because per-record Ed25519 signing costs under 0.1 ms per tool call and pinpoints the exact first `seq` forged in an offline re-hash attack, even on partial log slices.
+- **Warn and exit `0` when `<log>.head` is missing:** Rejected because deleting the head file would silently hide tail truncation. Running hash and signature checks first and failing closed with exit code `2` catches tampering directly, blocks silent head deletion, and tells a human operator immediately how to pass `--head` or `--allow-unanchored`.
+- **Failing startup when `audit.jsonl` exists under a different `key_id`:** Rejected because judging runs may recreate the container against a reused `/data/audit` mount without persisting `/var/lib/zerotrust`; timestamped rotation preserves the prior verifiable proof without breaking startup.
+- **Credential-only scrubbing on `args`:** Rejected because writing unredacted `Restricted` values into `audit.jsonl` and OCSF exports turns the Audit Trail into a secondary exfiltration sink and contradicts ADR-0004.
+
+## Consequences
+
+- **Clear threat-model boundary:** The scheme detects modification, deletion, insertion, reordering, tail truncation, offline forged re-hashing, and (when verified with an out-of-band `--pubkey`) sidecar key replacement. It does not stop an attacker who gains root inside the live Broker container and steals the private key; production deployments close that gap with KMS/HSM signing and an external write-once anchor.
+- **Durability and failure posture:** Each record appends with `flush()` and updates `<log>.head` atomically via temporary file plus `os.replace()` (with per-record `fsync` configurable in `broker.yaml`, defaulting to `false` to avoid Docker overlayfs latency spikes, and `fsync` on clean shutdown). Any audit write I/O error marks the sink unhealthy and fails subsequent `decide()` calls closed (`BLOCK`) so no unlogged tool call executes.
+- **Contract and SIEM alignment:** Non-tool events such as `policy_reload` carry all seven required `audit-contract.md` fields (`decision: "MONITOR"`, `agent: "system"`, `run_id: ""`). Stateless CLI subcommands (`zerotrust-audit export <log> --format ocsf` and `zerotrust-audit view <log>`) project the canonical log into OCSF v1.10.0 `API Activity` (`class_uid: 6003`) and human-readable timelines without altering hashes or signatures.
+- **Container footprint:** Adds the `cryptography` wheel (~4 MB) to the offline Docker image.
