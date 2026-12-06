@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZeroTrust AI — Live SOC Dashboard</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1120;--panel:#111827;--bd:#1f2937;--tx:#e5e7eb;--mu:#9ca3af}
+*{box-sizing:border-box}
+body{margin:0;font:13px/1.4 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--bd)}
+h1{margin:0;font-size:15px;font-weight:600}
+.ctl{display:flex;align-items:center;gap:8px}
+select,input{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:5px 8px;font-size:12px}
+.pill{font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--bd);color:var(--mu)}
+.pill.live{color:#34d399;border-color:#065f46;background:#022c22}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(100px,1fr));gap:10px;padding:12px 16px}
+.kpi{background:var(--panel);border:1px solid var(--bd);border-radius:8px;padding:8px 12px}
+.kpi span{display:block;font-size:11px;color:var(--mu);text-transform:uppercase}
+.kpi strong{font-size:21px;font-variant-numeric:tabular-nums}
+.c-ALLOW{color:#34d399}.c-MONITOR{color:#fbbf24}.c-STEP_UP{color:#60a5fa}.c-BLOCK{color:#f87171}
+.wrap{padding:0 16px 16px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--bd)}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd);vertical-align:top}
+th{font-size:11px;text-transform:uppercase;color:var(--mu);background:#0f172a;position:sticky;top:0}
+td.m{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:nowrap}
+.b{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600}
+.b-ALLOW{background:#064e3b;color:#6ee7b7}.b-MONITOR{background:#78350f;color:#fde68a}
+.b-STEP_UP{background:#1e3a8a;color:#93c5fd}.b-BLOCK{background:#7f1d1d;color:#fca5a5}
+.b-OTHER{background:#374151;color:#d1d5db}
+</style>
+</head>
+<body>
+<header>
+  <h1>ZeroTrust AI — Live SOC Dashboard</h1>
+  <div class="ctl">
+    <select id="fd" aria-label="Filter decision">
+      <option value="">All decisions</option>
+      <option value="ALLOW">ALLOW</option><option value="MONITOR">MONITOR</option>
+      <option value="STEP_UP">STEP_UP</option><option value="BLOCK">BLOCK</option>
+    </select>
+    <input id="fa" type="search" placeholder="Filter agent..." aria-label="Filter agent">
+    <span id="st" class="pill">Connecting...</span>
+  </div>
+</header>
+<section class="kpis">
+  <div class="kpi"><span>Total</span><strong id="k-total">0</strong></div>
+  <div class="kpi"><span>Allow</span><strong id="k-ALLOW" class="c-ALLOW">0</strong></div>
+  <div class="kpi"><span>Monitor</span><strong id="k-MONITOR" class="c-MONITOR">0</strong></div>
+  <div class="kpi"><span>Step-Up</span><strong id="k-STEP_UP" class="c-STEP_UP">0</strong></div>
+  <div class="kpi"><span>Block</span><strong id="k-BLOCK" class="c-BLOCK">0</strong></div>
+</section>
+<div class="wrap"><table><thead><tr>
+  <th>Seq</th><th>Time</th><th>Run</th><th>Agent</th><th>Tool</th>
+  <th>Decision</th><th>Risk</th><th>Trust</th><th>Policy IDs</th><th>Reason</th>
+</tr></thead><tbody id="rows"></tbody></table></div>
+<script>
+(() => {
+  const MAX = 500, DEC = new Set(["ALLOW", "MONITOR", "STEP_UP", "BLOCK"]);
+  const $ = (id) => document.getElementById(id);
+  const tbody = $("rows"), fd = $("fd"), fa = $("fa"), st = $("st");
+  const kpi = { total: $("k-total"), ALLOW: $("k-ALLOW"), MONITOR: $("k-MONITOR"), STEP_UP: $("k-STEP_UP"), BLOCK: $("k-BLOCK") };
+  let records = [], counts = { total: 0, ALLOW: 0, MONITOR: 0, STEP_UP: 0, BLOCK: 0 };
+
+  const ok = (e) => (!fd.value || (e.decision || "") === fd.value) &&
+    (!fa.value.trim() || String(e.agent || "").toLowerCase().includes(fa.value.trim().toLowerCase()));
+
+  function row(e) {
+    const tr = document.createElement("tr"), d = String(e.decision || "");
+    const pol = Array.isArray(e.policy_ids) ? e.policy_ids.join(", ") : String(e.policy_ids || "");
+    const cols = [[e.seq ?? "", 1], [e.ts || "", 1], [e.run_id || "", 1], [e.agent || "", 1],
+      [e.tool || "", 1], [null, 0], [e.risk_score ?? "", 1], [e.trust_score ?? "", 1], [pol, 1], [e.reason || "", 0]];
+    for (const [v, mono] of cols) {
+      const td = document.createElement("td");
+      if (mono) td.className = "m";
+      if (v === null) {
+        const b = document.createElement("span");
+        b.className = "b " + (DEC.has(d) ? "b-" + d : "b-OTHER");
+        b.textContent = d || "-";
+        td.appendChild(b);
+      } else td.textContent = String(v);
+      tr.appendChild(td);
+    }
+    return tr;
+  }
+
+  function redraw() {
+    tbody.textContent = "";
+    const f = document.createDocumentFragment();
+    for (const e of records) if (ok(e)) f.appendChild(row(e));
+    tbody.appendChild(f);
+  }
+  const syncKpi = () => { for (const [k, el] of Object.entries(kpi)) el.textContent = String(counts[k]); };
+
+  function ingest(e) {
+    records.unshift(e);
+    if (records.length > MAX) records.pop();
+    counts.total++;
+    if (DEC.has(e.decision)) counts[e.decision]++;
+    syncKpi();
+    if (ok(e)) { tbody.prepend(row(e)); while (tbody.children.length > MAX) tbody.removeChild(tbody.lastChild); }
+  }
+
+  fd.addEventListener("change", redraw);
+  fa.addEventListener("input", redraw);
+  const es = new EventSource("/api/events");
+  es.onopen = () => {
+    records = []; counts = { total: 0, ALLOW: 0, MONITOR: 0, STEP_UP: 0, BLOCK: 0 };
+    tbody.textContent = ""; syncKpi(); st.textContent = "Live"; st.className = "pill live";
+  };
+  es.onmessage = (m) => { try { ingest(JSON.parse(m.data)); } catch (_) {} };
+  es.onerror = () => { st.textContent = "Reconnecting..."; st.className = "pill"; };
+})();
+</script>
+</body>
+</html>

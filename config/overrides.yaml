@@ -1,0 +1,38 @@
+# ZeroTrust AI Policy Overrides Drop-In (ADR-0001)
+#
+# Edit this file during live operations (for example, Round 3 policy changes) without touching
+# baseline `policy.yaml`. The Broker checks `(mtime_ns, size)` on every call and also reloads
+# on SIGHUP. Invalid edits are rejected atomically while keeping the last-known-good Policy active.
+#
+# Precedence:
+#   overrides (BLOCK) > overrides (ALLOW / MONITOR / STEP_UP) > policy.yaml guardrails > baseline
+#
+# --- Example 1: Restrict a specific document to one Agent Identity ---
+# overrides:
+#   - id: override.restrict-travel-policy
+#     description: "Restrict Travel and Expense Policy to HR only."
+#     effect: BLOCK
+#     not_agents: ["hr"]
+#     tools: ["read_document"]
+#     resources: ["doc.DOC-120"]
+#     reason: "Operator Policy Override restricts this document to the HR Agent."
+#     remediation: "Route document inquiries through the HR Agent."
+#
+# --- Example 2: Onboard a new Agent Identity without editing policy.yaml ---
+# agent_grants:
+#   auditor:
+#     description: "Read-only compliance auditor onboarded at runtime."
+#     allow_tools: ["search_documents", "search_audit_events"]
+#     monitor_tools: ["list_buckets", "list_iam_roles"]
+#     conditional_tools:
+#       read_document:
+#         predicate: document_read_guard
+#
+# --- Example 3: Lower automatic payment Step-Up threshold ---
+# threshold_overrides:
+#   max_auto_payment_amount: 5000.0
+
+version: 1
+overrides: []
+agent_grants: {}
+threshold_overrides: {}

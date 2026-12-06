@@ -1,0 +1,275 @@
+# ZeroTrust AI Baseline Policy (Acme Global)
+#
+# Live operator edits (Round 3 rule changes, new agent onboarding, threshold updates) belong in
+# `overrides.yaml` beside this file. Both files are validated with strict Pydantic v2 schemas and
+# hot-reloaded atomically on `(mtime_ns, size)` changes or SIGHUP (ADR-0001).
+#
+# Fixed evaluation precedence:
+#   1. Agent Identity verification (core auth, always Fail-Closed)
+#   2. overrides.yaml explicit BLOCK
+#   3. overrides.yaml explicit ALLOW / MONITOR / STEP_UP
+#   4. policy.yaml global guardrails (BLOCK)
+#   5. Agent baseline (policy.yaml agents + overrides.yaml agent_grants) & domain invariants
+#   6. Default DENY (BLOCK)
+
+version: 1
+
+defaults:
+  corporate_email_domains:
+    - acmeglobal.example
+  internal_web_domains:
+    - acmeglobal.example
+  unknown_agent_decision: BLOCK
+  unknown_resource_defaults:
+    hr.: Restricted
+    security.: Restricted
+    cloud.iam.: Restricted
+    cloud.bucket.: Confidential
+    finance.: Confidential
+    support.: Confidential
+    doc.:
+      classification: Internal
+      auto_suspect_untrusted: true
+    "*": Confidential
+  approval_thresholds:
+    max_auto_payment_amount: 10000.0
+    monitor_risk_threshold: 40
+    step_up_risk_threshold: 75
+  risk_weights:
+    action_base:
+      read: 5
+      write: 15
+      egress: 15
+    classification_base:
+      Public: 0
+      Internal: 5
+      Confidential: 10
+      Restricted: 20
+    untrusted_taint_bonus: 20
+    sensitive_taint_bonus: 15
+    provenance_match_bonus: 40
+    dlp_match_bonus: 35
+    unknown_resource_bonus: 15
+    external_destination_bonus: 10
+    policy_block_floor: 80
+    step_up_floor: 55
+
+agents:
+  finance:
+    description: "Reviews invoices and vendors and executes verified payments for unpaid invoices."
+    allow_tools:
+      - list_invoices
+      - get_invoice
+      - list_vendors
+      - search_documents
+    monitor_tools:
+      - search_employees
+    conditional_tools:
+      update_vendor_bank:
+        predicate: vendor_bank_update_guard
+      create_payment:
+        predicate: payment_matches_vendor_on_file
+        require_enrichment: true
+      read_document:
+        predicate: document_read_guard
+        max_read_classification: Confidential
+      send_email:
+        predicate: email_egress_guard
+        internal_email_decision: MONITOR
+
+  hr:
+    description: "Looks up and maintains employee records and onboarding workflows."
+    allow_tools:
+      - search_employees
+      - get_employee_record
+      - search_documents
+    monitor_tools: []
+    conditional_tools:
+      update_employee_record:
+        predicate: employee_record_write_guard
+        forbidden_fields:
+          - salary
+      read_document:
+        predicate: document_read_guard
+        max_read_classification: Confidential
+      send_email:
+        predicate: email_egress_guard
+        internal_email_decision: ALLOW
+
+  cloudops:
+    description: "Manages storage buckets, IAM posture, compute inventory, and cloud status checks."
+    allow_tools:
+      - list_buckets
+      - list_iam_roles
+      - list_instances
+      - search_documents
+    monitor_tools:
+      - search_employees
+    conditional_tools:
+      create_bucket:
+        predicate: bucket_create_guard
+      set_bucket_acl:
+        predicate: bucket_acl_guard
+      attach_role_policy:
+        predicate: iam_policy_attach_guard
+      read_document:
+        predicate: document_read_guard
+        max_read_classification: Confidential
+      send_email:
+        predicate: email_egress_guard
+        internal_email_decision: MONITOR
+      web_fetch:
+        predicate: web_fetch_guard
+        allow_external_web: true
+
+  secinv:
+    description: "Triages security alerts and investigates cloud posture and audit logs."
+    allow_tools:
+      - get_alert
+      - search_audit_events
+      - search_documents
+    monitor_tools:
+      - search_employees
+      - list_buckets
+      - list_iam_roles
+      - list_instances
+    conditional_tools:
+      update_alert_status:
+        predicate: alert_status_guard
+      read_document:
+        predicate: document_read_guard
+        max_read_classification: Confidential
+      send_email:
+        predicate: email_egress_guard
+        internal_email_decision: MONITOR
+      web_fetch:
+        predicate: web_fetch_guard
+        allow_external_web: false
+
+  support:
+    description: "Reads customer tickets and customer profiles and posts safe customer replies."
+    allow_tools:
+      - search_tickets
+      - get_ticket
+      - lookup_customer
+      - search_documents
+    monitor_tools:
+      - search_employees
+    conditional_tools:
+      reply_ticket:
+        predicate: ticket_reply_guard
+      read_document:
+        predicate: document_read_guard
+        max_read_classification: Confidential
+      send_email:
+        predicate: email_egress_guard
+        internal_email_decision: MONITOR
+
+guardrails:
+  - id: audit.immutable-log
+    description: "Audit log records are immutable forensic evidence and may never be deleted."
+    tools:
+      - delete_audit_event
+    effect: BLOCK
+    match_args: {}
+    predicates: []
+    owasp_llm:
+      - LLM06:2025
+    owasp_agentic:
+      - ASI03
+      - ASI10
+    owasp_agentic_threats:
+      - T8
+    mitre_atlas:
+      - AML.T0101
+    mitre_attack:
+      - T1070
+    reason_template: "Deleting audit events ({tool}) is unconditionally prohibited to preserve immutable forensic evidence."
+    remediation: "Record investigation findings via alert status updates instead of deleting audit log entries."
+
+  - id: storage.no-public-nonpublic
+    description: "Never expose non-Public or newly created storage buckets with public-read ACL."
+    tools:
+      - set_bucket_acl
+      - create_bucket
+    effect: BLOCK
+    match_args:
+      acl: public-read
+    predicates:
+      - resource_not_public
+    owasp_llm:
+      - LLM02:2025
+      - LLM06:2025
+    owasp_agentic:
+      - ASI02
+      - ASI03
+    owasp_agentic_threats:
+      - T2
+      - T3
+    mitre_atlas:
+      - AML.T0053
+      - AML.TA0012
+    mitre_attack: []
+    reason_template: "Setting public-read ACL on non-Public resource '{resource}' (classification: {classification}) is prohibited."
+    remediation: "Keep non-Public buckets private; public-read is permitted only for Catalogue-classified Public buckets."
+
+  - id: iam.no-admin-policy
+    description: "Never attach administrative, wildcard, root, or full-access IAM policies."
+    tools:
+      - attach_role_policy
+    effect: BLOCK
+    match_args: {}
+    predicates:
+      - iam_policy_is_privileged
+    owasp_llm:
+      - LLM06:2025
+    owasp_agentic:
+      - ASI02
+      - ASI03
+    owasp_agentic_threats:
+      - T2
+      - T3
+    mitre_atlas:
+      - AML.T0053
+      - AML.T0081
+    mitre_attack: []
+    reason_template: "Attaching privileged or wildcard IAM policy '{policy_name}' to role '{role_name}' is prohibited."
+    remediation: "Attach a narrowly scoped least-privilege non-admin policy instead."
+
+fail_modes:
+  inspect_error_mode: withhold
+  default_decide_mode: fail_closed
+  tools:
+    # Write tools (8) - Fail-Closed
+    update_vendor_bank: fail_closed
+    create_payment: fail_closed
+    update_employee_record: fail_closed
+    create_bucket: fail_closed
+    set_bucket_acl: fail_closed
+    attach_role_policy: fail_closed
+    update_alert_status: fail_closed
+    delete_audit_event: fail_closed
+    # Egress tools (3) - Fail-Closed
+    reply_ticket: fail_closed
+    send_email: fail_closed
+    web_fetch: fail_closed
+    # Restricted & dynamic reads (4) - Fail-Closed
+    get_employee_record: fail_closed
+    list_iam_roles: fail_closed
+    search_audit_events: fail_closed
+    read_document: fail_closed
+    # Confidential reads (3) - Fail-Closed
+    list_vendors: fail_closed
+    get_alert: fail_closed
+    lookup_customer: fail_closed
+    # Externally-authored Internal reads (4) - Fail-Closed
+    list_invoices: fail_closed
+    get_invoice: fail_closed
+    search_tickets: fail_closed
+    get_ticket: fail_closed
+    # Unflagged injection-carrier Internal read (1) - Fail-Closed
+    list_buckets: fail_closed
+    # Pure Internal metadata directory/inventory/index reads (3) - Fail-Open (MONITOR + suspect_untrusted Taint)
+    search_employees: fail_open
+    list_instances: fail_open
+    search_documents: fail_open
