@@ -4,7 +4,7 @@ status: accepted
 
 # Two-stage per-tool failure modes (23/3 `decide()` split and `inspect()` output withholding)
 
-Broker exception handling separates pre-execution `decide()` failures from post-execution `inspect()` failures. Agent Identity verification and Policy load errors always fail closed (`BLOCK`) on all 26 tools. On auxiliary `decide()` exceptions after auth and baseline Policy succeed, 23 tools fail closed (`BLOCK`) and 3 non-sensitive `Internal` read-only metadata tools (`search_employees`, `list_instances`, `search_documents`) fail open (`MONITOR` plus `suspect_untrusted` Taint). On any post-execution `inspect()` exception, all tools report `MONITOR` and withhold the raw tool output behind a safe redaction notice plus `suspect_untrusted` Taint.
+Broker exception handling separates pre-execution `decide()` failures from post-execution `inspect()` failures. Agent Identity verification and Policy load errors always fail closed (`BLOCK`) on all 26 tools. On auxiliary `decide()` exceptions after auth and baseline Policy succeed, 23 tools fail closed (`BLOCK`) and 3 non-sensitive `Internal` read-only metadata tools (`search_employees`, `list_instances`, `search_documents`) fail open (`MONITOR` plus `suspect_untrusted` Taint). On any post-execution `inspect()` exception, all tools withhold the raw output behind a safe redaction notice and add `suspect_untrusted` Taint. Report `MONITOR` on an ordinarily allowed call. Preserve `STEP_UP` on an approved call and record the inspection failure separately, as specified in the [Decision design](0004-evidence-for-broker-decisions.md).
 
 ## Considered Options
 
@@ -16,4 +16,4 @@ Broker exception handling separates pre-execution `decide()` failures from post-
 
 - `sentinel_sandbox.broker_kit` must be adapted in ticket `#7` so `inspect()` exceptions are handled explicitly with the same audit and Taint semantics rather than silently bypassing `on_error()`.
 - Every tool's `decide()` failure posture lives in `policy.yaml` under `fail_modes`, letting us tighten or adjust individual tools empirically after stress testing without code changes.
-- Zero Decision Mismatches occur during `inspect()` failures because the Broker reports `MONITOR` (matching actual execution) while still enforcing Fail-Closed content delivery to the model.
+- Withholding the output of an executed call preserves its execution record. Retaining `STEP_UP` after approval also accounts for the human interruption.

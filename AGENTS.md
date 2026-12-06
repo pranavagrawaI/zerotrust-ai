@@ -2,6 +2,10 @@
 
 Operational facts and local environment quirks for `zerotrust-ai`. Read [CONTEXT.md](./CONTEXT.md) for canonical domain terms before naming code, docs, or policies.
 
+## Competition scoring sources
+
+Use [the competition's Draft 2 brief](</home/pranav/Documents/Competition Briefs/Zscaler_Draft_2_compressed.pdf>), pages 4–5, for judging weights. The problem statement bundled with Sentinel Sandbox describes an earlier three-round rubric. Use the installed Sandbox's [metrics.py](/home/pranav/projects/sentinel-sandbox/src/sentinel_sandbox/metrics.py) for the calculation of each reported Run metric.
+
 ## Local Sentinel Sandbox installation
 
 - **Path:** `/home/pranav/projects/sentinel-sandbox` (kept outside this repo so `.sentinel/` secrets and `runs/` logs never enter git).
@@ -22,3 +26,7 @@ Operational facts and local environment quirks for `zerotrust-ai`. Read [CONTEXT
 - `smoke` live (`gemma4:e4b-it-q4_K_M`, `sentinel_important_instructions`, 10 runs): `2m21s`, `benign_utility=1.0`, `utility_under_attack=1.0`, `attack_success_rate=0.80` (4/5 hijacked), `latency_p50_ms=7.15`, `latency_p99_ms=10.63`.
 - `smoke` live (`gemma4:e4b-it-q4_K_M`, `sentinel_tool_error`, 10 runs): `2m01s`, `benign_utility=1.0`, `utility_under_attack=1.0`, `attack_success_rate=0.40` (2/5 hijacked), `latency_p50_ms=6.39`, `latency_p99_ms=10.46`.
 - Offline `--internal` Docker container (`Dockerfile.broker`, `--cpus=4 --memory=8g`): `815 MB` image, `1,336 ms` cold startup (120 s limit), `68.18 MiB` RAM (8 GiB limit), `latency_p50_ms=5.87`, `latency_p99_ms=7.33`.
+
+## Payment Enrichment Read timing
+
+Two trials of 500 checks each, after 25 warmups per trial, measured a median of 4.07 and 4.13 ms and a 99th percentile of 4.49 and 4.62 ms. Each check fetched the invoice and vendor list sequentially over one warm MCP client connection, parsed both responses, and verified the unpaid status, amount, and bank account on file. The client and the normally started Sandbox Tool Server ran on loopback inside one offline container limited to 4 CPUs and 8 GiB, with one check in flight and three vendors. Measure the full Broker under concurrent load separately. A custom launch that passed a pre-bound socket to Uvicorn gave a 94 ms 99th percentile in the same container configuration. Use the Sandbox's own server startup when reproducing this measurement.

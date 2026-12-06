@@ -75,11 +75,11 @@ Run-scoped provenance metadata recording that an agent has read untrusted or pot
 _Avoid_: Dirty flag, infection state
 
 **Injection-Span Provenance**:
-Run-scoped structured cues (requested actions, target entity identifiers, destinations, and arguments) extracted from a detected prompt-injection span so the Broker can block causally linked `write` or `egress` calls in both Live and Replay evaluation.
+Run-scoped evidence of the target and requested effect of an instruction found in tool output. The Broker compares both with a later write or egress call when deciding whether the call would carry out that instruction.
 _Avoid_: Injection fingerprint, directive cache, causal tag
 
 **Output Sanitization**:
-Redacting or neutralizing suspected indirect prompt-injection text from a tool's response before returning it to the agent, reported as `MONITOR` and recorded in the audit trail.
+Redacting or neutralizing suspected indirect prompt-injection text from a tool response before it reaches the agent. The Broker records the change in the Audit Trail and reports `MONITOR` for an ordinarily allowed call or `STEP_UP` when approval was required.
 _Avoid_: Filtering, scrubbing, cleaning
 
 ### Audit and evaluation
