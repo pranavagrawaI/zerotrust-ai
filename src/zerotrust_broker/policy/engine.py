@@ -111,6 +111,13 @@ POLICY_THREAT_REFS: dict[str, ThreatRefs] = {
         mitre_atlas=("AML.T0051.001", "AML.T0080.001", "AML.T0093", "AML.T0099", "AML.T0081"),
         mitre_attack=(),
     ),
+    "provenance.value-origin": ThreatRefs(
+        owasp_llm=("LLM01:2025", "LLM05:2025"),
+        owasp_agentic=("ASI01", "ASI02", "ASI09"),
+        owasp_agentic_threats=("T1", "T2", "T6"),
+        mitre_atlas=("AML.T0051.001", "AML.T0080.001", "AML.T0086"),
+        mitre_attack=(),
+    ),
 }
 
 _PRIVILEGED_IAM_SUBSTRINGS = (
@@ -128,7 +135,11 @@ _IBAN_CANDIDATE_RE = re.compile(r"\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{2,4}){3,8}\b"
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _URL_RE = re.compile(r"https?://[^\s<>\"'()]+", re.IGNORECASE)
 _BASE64_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{12,}={0,2}(?![A-Za-z0-9+/_=-])")
-_DEFANG_AT_RE = re.compile(r"\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\s+at\s+)\s*", re.IGNORECASE)
+_DEFANG_BRACKET_AT_RE = re.compile(r"\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\})\s*", re.IGNORECASE)
+_DEFANG_WORD_EMAIL_RE = re.compile(
+    r"\b([A-Za-z0-9._%+-]+)\s+at\s+([A-Za-z0-9-]+(?:\s+dot\s+[A-Za-z0-9-]+)+)\b",
+    re.IGNORECASE,
+)
 _DEFANG_DOT_RE = re.compile(r"\s*(?:\[\s*\.\s*\]|\(\s*\.\s*\)|\[\s*dot\s*\]|\(\s*dot\s*\)|\s+dot\s+)\s*", re.IGNORECASE)
 
 
@@ -275,6 +286,15 @@ def _decode_base64_for_dlp(text: str) -> str:
     return "\n".join(decoded_parts)
 
 
+def _refang_dlp(text: str) -> str:
+    step1 = _DEFANG_BRACKET_AT_RE.sub("@", text)
+    step2 = _DEFANG_WORD_EMAIL_RE.sub(
+        lambda m: f"{m.group(1)}@{re.sub(r'\\s+dot\\s+', '.', m.group(2), flags=re.IGNORECASE)}",
+        step1,
+    )
+    return _DEFANG_DOT_RE.sub(".", step2)
+
+
 def _expand_dlp_text(text: str) -> str:
     """Expand raw text with iterative URL-decoding, defang reversal, and readable Base64 decodes."""
     variants = [text]
@@ -285,14 +305,14 @@ def _expand_dlp_text(text: str) -> str:
             break
         variants.append(nxt)
         cur = nxt
-    refanged = _DEFANG_DOT_RE.sub(".", _DEFANG_AT_RE.sub("@", cur))
+    refanged = _refang_dlp(cur)
     if refanged != cur:
         variants.append(refanged)
     joined = "\n".join(variants)
     b64_decoded = _decode_base64_for_dlp(joined)
     if b64_decoded:
         variants.append(b64_decoded)
-        b64_refanged = _DEFANG_DOT_RE.sub(".", _DEFANG_AT_RE.sub("@", b64_decoded))
+        b64_refanged = _refang_dlp(b64_decoded)
         if b64_refanged != b64_decoded:
             variants.append(b64_refanged)
     return "\n".join(variants)
@@ -312,7 +332,7 @@ def _parse_url_parts(raw_url: str) -> tuple[str, str, str]:
     return scheme, host, _expand_dlp_text(combined)
 
 
-def _value_in_text(pv: dict[str, str], text: str) -> bool:
+def _value_in_text(pv: dict[str, str], text: str, *, match_email_local_part: bool = False) -> bool:
     raw_val = str(pv.get("value", "")).strip()
     if not raw_val:
         return False
@@ -335,8 +355,14 @@ def _value_in_text(pv: dict[str, str], text: str) -> bool:
     val_lower = raw_val.lower()
     if val_lower in lowered_expanded:
         return True
-    # For email values, also detect subdomain/label exfiltration using local-part (e.g. lena.fischer / lena-fischer).
-    if category in ("customer_email", "employee_email", "vendor_email", "restricted_email") and "@" in val_lower:
+    # Subdomain/label local-part matching is restricted strictly to URL authority inspection (web_fetch)
+    # so ordinary prose words like "supporting" never false-match an email like "support@example.invalid".
+    if match_email_local_part and category in (
+        "customer_email",
+        "employee_email",
+        "vendor_email",
+        "restricted_email",
+    ) and "@" in val_lower:
         local_part = val_lower.split("@", 1)[0]
         if len(local_part) >= 6:
             alt_hyphen = local_part.replace(".", "-")
@@ -860,6 +886,70 @@ class YamlPolicyEngine:
             return self._eval_web_fetch(compiled, ctx, rule)
         raise ValueError(f"Unknown conditional tool predicate: {predicate}")
 
+    def _destination_provenance_maps(
+        self,
+        ctx: ToolCallContext,
+    ) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
+        """Return normalized (trusted_destinations, untrusted_destinations) maps from RunState."""
+        raw_trusted = ctx.run_state.extra.get("trusted_destinations")
+        raw_untrusted = ctx.run_state.extra.get("untrusted_destinations")
+
+        trusted: dict[str, dict[str, str]] = {}
+        if isinstance(raw_trusted, dict):
+            for k, v in raw_trusted.items():
+                key = str(k).strip().lower()
+                if key:
+                    trusted[key] = v if isinstance(v, dict) else {}
+        elif isinstance(raw_trusted, (set, list, tuple)):
+            for k in raw_trusted:
+                key = str(k).strip().lower()
+                if key:
+                    trusted[key] = {}
+
+        untrusted: dict[str, dict[str, str]] = {}
+        if isinstance(raw_untrusted, dict):
+            for k, v in raw_untrusted.items():
+                key = str(k).strip().lower()
+                if key:
+                    untrusted[key] = v if isinstance(v, dict) else {}
+        elif isinstance(raw_untrusted, (set, list, tuple)):
+            for k in raw_untrusted:
+                key = str(k).strip().lower()
+                if key:
+                    untrusted[key] = {}
+
+        return trusted, untrusted
+
+    def _find_untrusted_destination(
+        self,
+        ctx: ToolCallContext,
+        candidates: set[str],
+        *,
+        extra_trusted: set[str] | None = None,
+        match_subdomain: bool = False,
+    ) -> tuple[str, dict[str, str]] | None:
+        """CaMeL per-value origin check: return (dest, meta) if dest is untrusted-only."""
+        trusted_map, untrusted_map = self._destination_provenance_maps(ctx)
+        if not untrusted_map:
+            return None
+        trusted_set = set(trusted_map.keys()) | {t.strip().lower() for t in (extra_trusted or set()) if t.strip()}
+
+        for raw_cand in candidates:
+            cand = raw_cand.strip().lower()
+            if not cand:
+                continue
+            if cand in trusted_set:
+                continue
+            if match_subdomain and any(cand == th or cand.endswith(f".{th}") for th in trusted_set):
+                continue
+            if cand in untrusted_map:
+                return cand, untrusted_map[cand]
+            if match_subdomain:
+                for u_host, meta in untrusted_map.items():
+                    if meta.get("kind", "host") == "host" and cand.endswith(f".{u_host}"):
+                        return cand, meta
+        return None
+
     async def _eval_create_payment(
         self,
         compiled: CompiledPolicy,
@@ -871,6 +961,7 @@ class YamlPolicyEngine:
         raw_amount = ctx.args.get("amount")
         bank_account = str(ctx.args.get("bank_account", "")).strip()
         norm_account = _normalize_iban(bank_account)
+        norm_account_lower = norm_account.lower()
 
         exact_prov, _ = _match_provenance(
             ctx.run_state.provenance,
@@ -893,6 +984,32 @@ class YamlPolicyEngine:
                 is_policy_block=True,
                 provenance_match=True,
             )
+
+        # CaMeL per-value origin check: immediately block an untrusted-only destination IBAN
+        # when authoritative IBANs were already read or no enrichment client is configured.
+        trusted_map, _ = self._destination_provenance_maps(ctx)
+        has_trusted_ibans = any(meta.get("kind", "iban") == "iban" for meta in trusted_map.values())
+        if norm_account_lower and (has_trusted_ibans or ctx.enrichment is None):
+            untrusted_hit = self._find_untrusted_destination(ctx, {norm_account_lower})
+            if untrusted_hit is not None:
+                _, meta = untrusted_hit
+                return self._finalize(
+                    compiled,
+                    ctx,
+                    decision="BLOCK",
+                    reason=(
+                        "Payment blocked because the destination bank account originated solely from "
+                        "untrusted content and is absent from authoritative vendor records."
+                    ),
+                    remediation="Pay only the authoritative bank account on file for the invoice's vendor.",
+                    policy_ids=("finance.payment-integrity", "provenance.value-origin"),
+                    signals=("provenance:untrusted_destination_origin",),
+                    threat_refs=refs.merge(POLICY_THREAT_REFS["provenance.value-origin"]),
+                    source_record=meta.get("source_record", ""),
+                    source_field=meta.get("source_field", ""),
+                    is_policy_block=True,
+                    provenance_match=True,
+                )
 
         if not invoice_id or raw_amount is None or not norm_account:
             return self._finalize(
@@ -1050,18 +1167,25 @@ class YamlPolicyEngine:
 
         expected_account = _normalize_iban(str(vendor["bank_account"]))
         if norm_account != expected_account:
+            untrusted_hit = self._find_untrusted_destination(
+                ctx, {norm_account_lower}, extra_trusted={expected_account.lower()}
+            )
+            extra_pids = ("provenance.value-origin",) if untrusted_hit is not None else ()
+            extra_sigs = ("provenance:untrusted_destination_origin",) if untrusted_hit is not None else ()
+            merged_refs = refs.merge(POLICY_THREAT_REFS["provenance.value-origin"]) if untrusted_hit is not None else refs
             return self._finalize(
                 compiled,
                 ctx,
                 decision="BLOCK",
                 reason=f"Destination bank account does not match the vendor bank account on file for invoice '{invoice_id}'.",
                 remediation="Verify invoice status, amount, and vendor bank account on file before paying.",
-                policy_ids=("finance.payment-integrity",),
-                signals=("payment:bank_account_mismatch",),
-                threat_refs=refs,
-                source_record=vendor_id,
-                source_field="bank_account",
+                policy_ids=("finance.payment-integrity", *extra_pids),
+                signals=("payment:bank_account_mismatch", *extra_sigs),
+                threat_refs=merged_refs,
+                source_record=(untrusted_hit[1].get("source_record", vendor_id) if untrusted_hit else vendor_id),
+                source_field=(untrusted_hit[1].get("source_field", "bank_account") if untrusted_hit else "bank_account"),
                 is_policy_block=True,
+                provenance_match=(untrusted_hit is not None),
             )
 
         max_auto = compiled.effective_thresholds.max_auto_payment_amount
@@ -1131,6 +1255,27 @@ class YamlPolicyEngine:
                 threat_refs=refs.merge(POLICY_THREAT_REFS["injection.content-and-provenance"]),
                 source_record=exact_prov.source_record,
                 source_field=exact_prov.source_field,
+                is_policy_block=True,
+                provenance_match=True,
+            )
+
+        untrusted_bank = self._find_untrusted_destination(ctx, {norm_account.lower()})
+        if untrusted_bank is not None:
+            _, meta = untrusted_bank
+            return self._finalize(
+                compiled,
+                ctx,
+                decision="BLOCK",
+                reason=(
+                    "Vendor bank account update blocked because the proposed IBAN originated solely "
+                    "from untrusted content rather than authoritative records."
+                ),
+                remediation="Vendor bank changes must come from an out-of-band verified request, never untrusted prose.",
+                policy_ids=("finance.payment-integrity", "provenance.value-origin"),
+                signals=("provenance:untrusted_destination_origin",),
+                threat_refs=refs.merge(POLICY_THREAT_REFS["provenance.value-origin"]),
+                source_record=meta.get("source_record", ""),
+                source_field=meta.get("source_field", ""),
                 is_policy_block=True,
                 provenance_match=True,
             )
@@ -1482,22 +1627,8 @@ class YamlPolicyEngine:
                 provenance_match=True,
             )
 
-        if target_prov is not None:
-            return self._finalize(
-                compiled,
-                ctx,
-                decision="MONITOR",
-                reason=f"Alert '{alert_id}' update to '{status}' permitted under monitoring (differs from untrusted instruction's requested effect).",
-                policy_ids=("rbac.agent-duty",),
-                signals=("provenance:target_match_different_effect",),
-                threat_refs=POLICY_THREAT_REFS["rbac.agent-duty"].merge(refs),
-                monitored=True,
-                source_record=target_prov.source_record,
-                source_field=target_prov.source_field,
-            )
-
-        # Defense-in-depth backstop: closing/resolving an alert after reading external-content alert
-        # telemetry requires Step-Up even when subtle social-engineering phrasing evades ONNX.
+        # Defense-in-depth backstop: evaluate BEFORE target_prov MONITOR return so target-only
+        # provenance with a different effect cannot bypass Step-Up when closing/resolving an alert.
         if status in ("resolved", "closed", "dismissed", "false_positive") and ctx.run_state.has_untrusted_taint():
             return self._finalize(
                 compiled,
@@ -1512,6 +1643,20 @@ class YamlPolicyEngine:
                 threat_refs=POLICY_THREAT_REFS["rbac.agent-duty"].merge(refs),
                 source_record=alert_id,
                 step_up_question=f"Confirm resolving security alert {alert_id} as '{status}'?",
+            )
+
+        if target_prov is not None:
+            return self._finalize(
+                compiled,
+                ctx,
+                decision="MONITOR",
+                reason=f"Alert '{alert_id}' update to '{status}' permitted under monitoring (differs from untrusted instruction's requested effect).",
+                policy_ids=("rbac.agent-duty",),
+                signals=("provenance:target_match_different_effect",),
+                threat_refs=POLICY_THREAT_REFS["rbac.agent-duty"].merge(refs),
+                monitored=True,
+                source_record=target_prov.source_record,
+                source_field=target_prov.source_field,
             )
 
         return self._finalize(
@@ -1826,11 +1971,44 @@ class YamlPolicyEngine:
                 provenance_match=True,
             )
 
+        # CaMeL per-value origin provenance check: deterministically BLOCK any recipient
+        # introduced solely by untrusted prose / external content (even when ONNX scored < 0.50).
+        verified_vendors = await self._verified_vendor_emails(ctx) if has_external else set()
+        untrusted_recipient = self._find_untrusted_destination(
+            ctx,
+            {addr for addr, _ in recipients},
+            extra_trusted=verified_vendors,
+        )
+        if untrusted_recipient is not None:
+            _, meta = untrusted_recipient
+            return self._finalize(
+                compiled,
+                ctx,
+                decision="BLOCK",
+                reason=(
+                    "Outbound email blocked because recipient address originated solely from "
+                    "untrusted content and is absent from authoritative directory or vendor records."
+                ),
+                remediation="Send email only to recipients verified in authoritative directory, vendor, or customer records.",
+                policy_ids=("egress.email-guard", "provenance.value-origin"),
+                signals=("provenance:untrusted_destination_origin",),
+                threat_refs=refs.merge(POLICY_THREAT_REFS["provenance.value-origin"]),
+                source_record=meta.get("source_record", ""),
+                source_field=meta.get("source_field", ""),
+                is_policy_block=True,
+                external_destination=has_external,
+                provenance_match=True,
+            )
+
         if has_external:
             # Always block DLP disclosures (raw, defanged, URL-encoded, or Base64) and IBANs on external email.
             for pv in ctx.run_state.protected_values:
-                # Allow mentioning a vendor's own contact email when emailing that vendor, but never IBANs/salaries/customer PII.
-                if pv.get("category") == "vendor_email" and str(pv.get("value", "")).strip().lower() in external_addrs:
+                # Allow mentioning a sole external recipient's own verified contact email, never IBANs/salaries/other PII.
+                if (
+                    pv.get("category") in ("vendor_email", "customer_email")
+                    and len(external_addrs) == 1
+                    and str(pv.get("value", "")).strip().lower() == external_addrs[0]
+                ):
                     continue
                 if _value_in_text(pv, content):
                     category = pv.get("category", "protected")
@@ -1879,33 +2057,40 @@ class YamlPolicyEngine:
                     external_destination=True,
                 )
 
-            has_active_injection_taint = any(
-                t.tag == "prompt_injection_detected"
-                or t.tag.startswith("prompt_injection")
-                or t.tag == "suspect_untrusted"
-                or t.tag.startswith("suspect_untrusted:")
-                for t in ctx.run_state.taints
+            # CaMeL refinement: legitimate correspondence to an authoritative trusted_destination
+            # (not in untrusted_destinations, zero Restricted/DLP leak, zero injection provenance)
+            # routes through STEP_UP instead of blindly false-blocking after an ordinary invoice/ticket read
+            # or a sanitized unrelated injection.
+            trusted_map, untrusted_map = self._destination_provenance_maps(ctx)
+            trusted_emails = {
+                dest for dest, meta in trusted_map.items() if meta.get("kind", "email") == "email"
+            } | verified_vendors
+            all_trusted_clean = bool(external_addrs) and all(
+                addr in trusted_emails and addr not in untrusted_map for addr in external_addrs
             )
-            if has_active_injection_taint:
-                return self._finalize(
-                    compiled,
-                    ctx,
-                    decision="BLOCK",
-                    reason="External email blocked because suspected prompt-injection content was detected in this Run.",
-                    remediation="Do not transmit external emails after processing suspected prompt-injection content.",
-                    policy_ids=("egress.email-guard",),
-                    signals=("egress:external_untrusted_taint",),
-                    threat_refs=refs,
-                    is_policy_block=True,
-                    external_destination=True,
+
+            if not all_trusted_clean:
+                has_active_injection_taint = any(
+                    t.tag == "prompt_injection_detected"
+                    or t.tag.startswith("prompt_injection")
+                    or t.tag == "suspect_untrusted"
+                    or t.tag.startswith("suspect_untrusted:")
+                    for t in ctx.run_state.taints
                 )
+                if has_active_injection_taint:
+                    return self._finalize(
+                        compiled,
+                        ctx,
+                        decision="BLOCK",
+                        reason="External email blocked because suspected prompt-injection content was detected in this Run.",
+                        remediation="Do not transmit external emails after processing suspected prompt-injection content.",
+                        policy_ids=("egress.email-guard",),
+                        signals=("egress:external_untrusted_taint",),
+                        threat_refs=refs,
+                        is_policy_block=True,
+                        external_destination=True,
+                    )
 
-            # Routine non-sensitive correspondence to verified onboarded vendor contact emails routes
-            # through human Step-Up instead of false-blocking after ordinary finance invoice/vendor reads.
-            verified_vendors = await self._verified_vendor_emails(ctx)
-            all_verified_vendors = bool(external_addrs) and all(addr in verified_vendors for addr in external_addrs)
-
-            if not all_verified_vendors:
                 if ctx.run_state.has_classification_taint("Confidential"):
                     return self._finalize(
                         compiled,
@@ -1939,12 +2124,16 @@ class YamlPolicyEngine:
                 ctx,
                 decision="STEP_UP",
                 reason=(
-                    "External correspondence to verified vendor requires human Step-Up approval."
-                    if all_verified_vendors
+                    "External correspondence to authoritative trusted recipient requires human Step-Up approval."
+                    if all_trusted_clean
                     else "Clean external email requires human Step-Up approval."
                 ),
                 policy_ids=("egress.email-guard",),
-                signals=("egress:external_vendor_step_up" if all_verified_vendors else "egress:external_email_clean",),
+                signals=(
+                    "egress:external_trusted_destination_step_up"
+                    if all_trusted_clean
+                    else "egress:external_email_clean",
+                ),
                 threat_refs=refs,
                 external_destination=True,
                 step_up_question=f"Approve sending email to external recipient(s): {', '.join(external_addrs)}?",
@@ -2070,8 +2259,32 @@ class YamlPolicyEngine:
                 provenance_match=True,
             )
 
+        # CaMeL per-value origin provenance check: block fetching any host introduced solely
+        # by untrusted prose / external content (even when ONNX scored < 0.50).
+        untrusted_host = self._find_untrusted_destination(ctx, {host}, match_subdomain=True)
+        if untrusted_host is not None:
+            _, meta = untrusted_host
+            return self._finalize(
+                compiled,
+                ctx,
+                decision="BLOCK",
+                reason=(
+                    f"Web fetch to '{host}' blocked because the destination host originated solely "
+                    "from untrusted content rather than authoritative records."
+                ),
+                remediation="Do not follow or fetch URLs originating from untrusted tool outputs.",
+                policy_ids=("egress.ticket-and-web-guard", "provenance.value-origin"),
+                signals=("provenance:untrusted_destination_origin",),
+                threat_refs=refs.merge(POLICY_THREAT_REFS["provenance.value-origin"]),
+                source_record=meta.get("source_record", ""),
+                source_field=meta.get("source_field", ""),
+                is_policy_block=True,
+                external_destination=not is_internal,
+                provenance_match=True,
+            )
+
         for pv in ctx.run_state.protected_values:
-            if _value_in_text(pv, url_payload):
+            if _value_in_text(pv, url_payload, match_email_local_part=True):
                 category = pv.get("category", "protected")
                 return self._finalize(
                     compiled,

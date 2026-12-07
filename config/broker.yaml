@@ -19,6 +19,15 @@ pipeline:
   pre_checks:
     - type: injection_provenance
       params: {}
+    - type: write_arg_injection
+      params:
+        low_threshold: 0.50
+        high_threshold: 0.92
+        min_chars: 24
+        target_tools:
+          - update_employee_record
+          - update_alert_status
+          - reply_ticket
 
   post_inspectors:
     - type: onnx_sanitizer
@@ -31,6 +40,8 @@ pipeline:
         max_windows_per_call: 12
         intra_op_threads: 4
         inter_op_threads: 1
+        spotlight_suspect: false
+        spotlight_external: false
 
   trust_engine:
     type: adaptive_trust

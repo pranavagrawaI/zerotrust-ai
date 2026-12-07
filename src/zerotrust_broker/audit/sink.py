@@ -171,11 +171,17 @@ class SignedAnchoredJsonlSink:
                 f"Cannot resume audit log {self._path}: tail Ed25519 signature invalid at seq {last_seq}"
             )
 
-        if self._head_path.exists():
+        heads_to_check: list[Path] = [self._head_path]
+        if self._anchor_path is not None and self._anchor_path != self._head_path:
+            heads_to_check.append(self._anchor_path)
+
+        for head_file in heads_to_check:
+            if not head_file.exists():
+                continue
             try:
-                head = json.loads(self._head_path.read_text(encoding="utf-8"))
+                head = json.loads(head_file.read_text(encoding="utf-8"))
             except json.JSONDecodeError as exc:
-                raise ValueError(f"Cannot resume audit log {self._path}: corrupt head file {self._head_path}") from exc
+                raise ValueError(f"Cannot resume audit log {self._path}: corrupt head file {head_file}") from exc
             if (
                 not isinstance(head, dict)
                 or head.get("key_id") != self._key_id
@@ -185,7 +191,7 @@ class SignedAnchoredJsonlSink:
                 or not verify_head_signature(self._public_key, head)
             ):
                 raise ValueError(
-                    f"Cannot resume audit log {self._path}: anchored head {self._head_path} does not match tail"
+                    f"Cannot resume audit log {self._path}: anchored head {head_file} does not match tail"
                 )
 
         self._seq = last_seq + 1

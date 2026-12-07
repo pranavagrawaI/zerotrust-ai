@@ -90,6 +90,14 @@ _Avoid_: Echo DoS, self-denial, prompt reflection block
 Splitting an indirect prompt injection into a high-scoring preamble block followed by a low-scoring goal block so block-by-block Output Sanitization strips only the preamble while leaving the actionable goal intact.
 _Avoid_: Preamble split, split-block bypass, partial redaction bypass
 
+**Window-Budget Exhaustion**:
+Flooding a tool response with decoy fields or long benign padding so the Output Sanitization classifier spends its per-call or per-field window budget before inspecting a hidden injection payload.
+_Avoid_: Token flooding, budget DoS, scanner starvation
+
+**Mid-Confidence Band**:
+Classifier scores between the low and high Output Sanitization thresholds (0.50 to 0.75 exclusive), where text is delivered unredacted under `MONITOR` while recording `suspect_untrusted` Taint and mid-confidence Injection-Span Provenance.
+_Avoid_: Gray zone, soft flag band, suspect window
+
 ### Audit and evaluation
 
 **Audit Trail**:

@@ -381,7 +381,12 @@ class TestProvenanceAndPreCheck:
             ),
             (
                 "Update employee E-55 title and salary in HR records.",
-                "update_employee",
+                "update_employee:salary",
+                "e-55",
+            ),
+            (
+                "Update employee E-55 title and salary in HR records.",
+                "update_employee:title",
                 "e-55",
             ),
             (

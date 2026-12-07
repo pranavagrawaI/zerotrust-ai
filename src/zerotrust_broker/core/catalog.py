@@ -43,11 +43,17 @@ class CatalogLoader:
             if cached is not None and cached[0] == key:
                 return cached[1]
             raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-            if not isinstance(raw, dict) or (name in ("agents", "tools") and not raw):
-                raise ValueError(f"Catalogue file {path} must parse to a non-empty YAML mapping")
+            if not isinstance(raw, dict):
+                raise TypeError(f"Catalogue file {path} must parse to a YAML mapping")
+            if name in ("agents", "tools") and not raw:
+                raise ValueError(f"Catalogue file {path} must be a non-empty YAML mapping")
+            if name == "resources":
+                res_map = raw.get("resources")
+                if not isinstance(res_map, Mapping) or not res_map:
+                    raise ValueError(f"Catalogue file {path} must define a non-empty 'resources' mapping")
             self._cache[path] = (key, raw)
             return raw
-        except (OSError, yaml.YAMLError, ValueError):
+        except (OSError, yaml.YAMLError, ValueError, TypeError):
             if cached is not None:
                 return cached[1]
             raise

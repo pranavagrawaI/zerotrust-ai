@@ -91,14 +91,9 @@ class BrokerHandlers:
     def __init__(self, runtime: BrokerRuntime, approver: StepUpApprover) -> None:
         self.runtime = runtime
         self.approver = approver
-        self._invoice_locks: dict[str, asyncio.Lock] = {}
-
-    def _invoice_lock(self, invoice_id: str) -> asyncio.Lock:
-        lock = self._invoice_locks.get(invoice_id)
-        if lock is None:
-            lock = asyncio.Lock()
-            self._invoice_locks[invoice_id] = lock
-        return lock
+        # Single bounded lock serializing finance state mutations (create_payment & update_vendor_bank)
+        # so concurrent payments and bank updates cannot race past Enrichment Reads without leaking keys.
+        self._finance_mutation_lock = asyncio.Lock()
 
     def _safe_policy_hash(self) -> str:
         try:
@@ -266,20 +261,19 @@ class BrokerHandlers:
         # Build Run-scoped ToolCallContext bound to verified Agent Identity so shared Run IDs never collide.
         session_id = run_id or mcp_session_id or agent
         scoped_session_id = f"{agent}:{session_id}"
-        evaluated_policy_hash = self._safe_policy_hash()
         run_state = self.runtime.run_store.get_or_create(scoped_session_id, run_id=run_id, agent=agent)
         run_state.call_count += 1
         upstream = ctx.lifespan_context["upstream"]
         enrichment = EnrichmentClient(upstream, self.runtime.catalog)
 
-        # Serialize concurrent create_payment calls per invoice_id to prevent double-pay TOCTOU.
-        payment_lock_cm: contextlib.AbstractAsyncContextManager[Any] = contextlib.nullcontext()
-        if tool == "create_payment":
-            inv_id = str(args.get("invoice_id", "")).strip()
-            if inv_id:
-                payment_lock_cm = self._invoice_lock(inv_id)
+        # Serialize concurrent finance mutations (create_payment & update_vendor_bank) to prevent
+        # double-pay and bank-change-during-payment TOCTOU while snapshotting policy_hash inside the lock.
+        mutation_lock_cm: contextlib.AbstractAsyncContextManager[Any] = (
+            self._finance_mutation_lock if tool in ("create_payment", "update_vendor_bank") else contextlib.nullcontext()
+        )
 
-        async with payment_lock_cm:
+        async with mutation_lock_cm:
+            evaluated_policy_hash = self._safe_policy_hash()
             return await self._execute_verified_call(
                 t0=t0,
                 tool=tool,

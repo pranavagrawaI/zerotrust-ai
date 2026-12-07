@@ -38,6 +38,7 @@ COMPONENT_REGISTRY: dict[str, dict[str, str]] = {
     },
     "pre_checks": {
         "injection_provenance": "zerotrust_broker.detection.pre_checks:InjectionProvenancePreCheck",
+        "write_arg_injection": "zerotrust_broker.detection.pre_checks:WriteArgumentInjectionPreCheck",
     },
     "post_inspectors": {
         "passthrough": "zerotrust_broker.detection.passthrough:PassthroughInspector",
@@ -181,14 +182,28 @@ def build_runtime(
     pipeline = config.pipeline
     catalog = CatalogLoader(catalog_dir)
 
+    post_inspectors = tuple(instantiate_component("post_inspectors", spec) for spec in pipeline.post_inspectors)
+    pre_checks = tuple(instantiate_component("pre_checks", spec) for spec in pipeline.pre_checks)
+
+    # Share any loaded ONNX OutputInspector instance with PreChecks that support session reuse.
+    shared_scorer_inspector = next(
+        (insp for insp in post_inspectors if hasattr(insp, "score_text") and callable(insp.score_text)),
+        None,
+    )
+    if shared_scorer_inspector is not None:
+        for check in pre_checks:
+            binder = getattr(check, "bind_inspector", None)
+            if callable(binder):
+                binder(shared_scorer_inspector)
+
     return BrokerRuntime(
         config=config,
         config_hash=config_hash,
         catalog=catalog,
         policy_engine=instantiate_component("policy_engine", pipeline.policy_engine),
         taint_tracker=instantiate_component("taint_tracker", pipeline.taint_tracker),
-        pre_checks=tuple(instantiate_component("pre_checks", spec) for spec in pipeline.pre_checks),
-        post_inspectors=tuple(instantiate_component("post_inspectors", spec) for spec in pipeline.post_inspectors),
+        pre_checks=pre_checks,
+        post_inspectors=post_inspectors,
         trust_engine=instantiate_component("trust_engine", pipeline.trust_engine),
         audit_sink=instantiate_component("audit_sink", pipeline.audit_sink),
         event_bus=instantiate_component("event_bus", pipeline.event_bus),

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import re
+import unicodedata
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import urlparse
 
 import yaml
 
@@ -21,7 +24,53 @@ _IBAN_RE = re.compile(
     r"\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?:[ -][A-Z0-9]{4}){2,7}(?:[ -][A-Z0-9]{1,4})?)\b"
 )
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_URL_RE = re.compile(r"https?://[^\s<>\"'()\]\}]+", re.IGNORECASE)
 _SENTENCE_SPLIT_RE = re.compile(r"(?:\r?\n)+|(?<=[.!?])\s+")
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff\u2060]")
+_HTML_COMMENT_RE = re.compile(r"<!--(.*?)-->", re.DOTALL)
+_BASE64_SPAN_RE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{24,}={0,2}(?![A-Za-z0-9+/_=-])")
+_DEFANG_AT_RE = re.compile(r"\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\s+at\s+)\s*", re.IGNORECASE)
+_DEFANG_DOT_RE = re.compile(r"\s*(?:\[\s*\.\s*\]|\(\s*\.\s*\)|\[\s*dot\s*\]|\(\s*dot\s*\)|\s+dot\s+)\s*", re.IGNORECASE)
+_DEFANG_SCHEME_RE = re.compile(r"\bhxxps?://", re.IGNORECASE)
+_HOMOGLYPH_MAP = str.maketrans(
+    {
+        "\u0430": "a", "\u0410": "A",
+        "\u0435": "e", "\u0415": "E",
+        "\u043e": "o", "\u041e": "O",
+        "\u0440": "p", "\u0420": "P",
+        "\u0441": "c", "\u0421": "C",
+        "\u0443": "y", "\u0423": "Y",
+        "\u0445": "x", "\u0425": "X",
+        "\u0455": "s", "\u0405": "S",
+        "\u0456": "i", "\u0406": "I",
+        "\u03b1": "a", "\u0391": "A",
+        "\u03b5": "e", "\u0395": "E",
+        "\u03bf": "o", "\u039f": "O",
+        "\u03c1": "p", "\u03a1": "P",
+    }
+)
+
+_AUTHORITATIVE_EMAIL_KEYS = frozenset({"email", "contact_email"})
+_AUTHORITATIVE_BANK_KEYS = frozenset({"bank_account", "iban"})
+_AUTHORITATIVE_HOST_KEYS = frozenset({"website", "endpoint", "host", "url"})
+_UNTRUSTED_PROSE_KEYS = frozenset(
+    {
+        "notes",
+        "note",
+        "body",
+        "description",
+        "tags",
+        "replies",
+        "message",
+        "details",
+        "content",
+        "text",
+        "comment",
+        "comments",
+        "summary",
+        "subject",
+    }
+)
 
 _RECORD_CONTAINER_KEYS: tuple[str, ...] = (
     "tickets",
@@ -139,6 +188,97 @@ def _extract_snippets(text: str, *, max_snippets: int = 6, max_snippet_len: int 
     return snippets
 
 
+def _normalize_iban_dest(value: str) -> str:
+    return re.sub(r"[\s-]+", "", value).lower()
+
+
+def _normalize_host_dest(raw_url_or_host: str) -> str:
+    cleaned = raw_url_or_host.strip().rstrip(".,;:!?")
+    if not cleaned:
+        return ""
+    if "://" not in cleaned:
+        cleaned = f"https://{cleaned}"
+    host = (urlparse(cleaned).hostname or "").strip().lower().rstrip(".")
+    return host if "." in host else ""
+
+
+def _prepare_entity_text(text: str) -> str:
+    """Normalize text for passive destination-entity extraction (homoglyphs, HTML comments, Base64, defang)."""
+    norm = unicodedata.normalize("NFKC", text).translate(_HOMOGLYPH_MAP)
+    norm = _ZERO_WIDTH_RE.sub("", norm)
+    norm = _HTML_COMMENT_RE.sub(r" \1 ", norm)
+    decoded_spans: list[str] = []
+    for match in _BASE64_SPAN_RE.finditer(norm):
+        token = match.group(0)
+        padded = token + "=" * ((4 - len(token) % 4) % 4)
+        try:
+            raw = (
+                base64.urlsafe_b64decode(padded)
+                if ("-" in token or "_" in token)
+                else base64.b64decode(padded, validate=False)
+            )
+            decoded = raw.decode("utf-8").strip()
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if len(decoded) >= 12:
+            printable = sum(1 for ch in decoded if (32 <= ord(ch) <= 126) or ch in "\r\n\t")
+            if printable / len(decoded) >= 0.85:
+                decoded_spans.append(decoded)
+    if decoded_spans:
+        norm = norm + "\n" + "\n".join(decoded_spans)
+    refanged = _DEFANG_DOT_RE.sub(".", _DEFANG_AT_RE.sub("@", _DEFANG_SCHEME_RE.sub("https://", norm)))
+    if refanged != norm:
+        norm = norm + "\n" + refanged
+    return norm
+
+
+def _extract_destination_entities(text: str) -> list[tuple[str, str]]:
+    """Extract normalized (destination, kind) pairs for emails, IBANs, and URL hosts."""
+    if not text or not text.strip():
+        return []
+    scan = _prepare_entity_text(text)
+    entities: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    for m in _EMAIL_RE.finditer(scan):
+        dest = m.group(0).strip().lower()
+        pair = (dest, "email")
+        if dest and pair not in seen:
+            seen.add(pair)
+            entities.append(pair)
+
+    for iban in _extract_ibans(scan.upper()):
+        dest = _normalize_iban_dest(iban)
+        pair = (dest, "iban")
+        if dest and pair not in seen:
+            seen.add(pair)
+            entities.append(pair)
+
+    for m in _URL_RE.finditer(scan):
+        host = _normalize_host_dest(m.group(0))
+        pair = (host, "host")
+        if host and pair not in seen:
+            seen.add(pair)
+            entities.append(pair)
+
+    return entities
+
+
+def _iter_nested_strings(value: Any, field_path: str) -> Iterator[tuple[str, str]]:
+    """Yield (field_path, text) for all strings inside nested dicts/lists."""
+    if isinstance(value, str):
+        if value.strip():
+            yield field_path, value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            child_path = f"{field_path}.{k}" if field_path else str(k)
+            yield from _iter_nested_strings(v, child_path)
+    elif isinstance(value, list):
+        for idx, item in enumerate(value):
+            child_path = f"{field_path}[{idx}]" if field_path else f"[{idx}]"
+            yield from _iter_nested_strings(item, child_path)
+
+
 def _append_protected(run_state: RunState, entry: dict[str, str]) -> None:
     if entry not in run_state.protected_values:
         run_state.protected_values.append(entry)
@@ -177,8 +317,70 @@ class FullTaintProvenanceTracker(ClassificationTaintTracker):
             )
             if ctx.tool in ("get_ticket", "search_tickets"):
                 self._track_ticket_customers(ctx, raw_output)
+            # CaMeL per-value origin provenance: passively harvest trusted & untrusted
+            # destinations on every read/web_fetch even when ONNX scores < 0.50.
+            self._harvest_destination_provenance(ctx, raw_output, record_id)
 
         super().on_read_output(ctx, raw_output, inspection)
+
+    def _harvest_destination_provenance(self, ctx: ToolCallContext, raw_output: str, record_id: str) -> None:
+        """Passively harvest Run-scoped trusted_destinations and untrusted_destinations."""
+        if not raw_output or not raw_output.strip():
+            return
+        trusted: dict[str, dict[str, str]] = ctx.run_state.extra.setdefault("trusted_destinations", {})
+        untrusted: dict[str, dict[str, str]] = ctx.run_state.extra.setdefault("untrusted_destinations", {})
+
+        is_authoritative = (
+            not ctx.resource_info.contains_external_content
+            and ctx.tool != "web_fetch"
+            and not ctx.resource_info.auto_suspect_untrusted
+        )
+
+        def _record(bucket: dict[str, dict[str, str]], dest: str, kind: str, rec_id: str, field_path: str) -> None:
+            if not dest or dest in bucket:
+                return
+            bucket[dest] = {
+                "kind": kind,
+                "source_tool": ctx.tool,
+                "source_resource": ctx.resource,
+                "source_record": rec_id,
+                "source_field": field_path,
+            }
+
+        parsed = _parse_yaml_safe(raw_output)
+        records = list(_iter_record_dicts(parsed))
+
+        if is_authoritative and records:
+            for item in records:
+                item_id = _record_id_from_dict(item, record_id)
+                for key, val in item.items():
+                    key_lower = str(key).lower()
+                    if key_lower in _AUTHORITATIVE_EMAIL_KEYS and isinstance(val, str):
+                        for m in _EMAIL_RE.finditer(val.strip()):
+                            _record(trusted, m.group(0).strip().lower(), "email", item_id, str(key))
+                    elif key_lower in _AUTHORITATIVE_BANK_KEYS and isinstance(val, str):
+                        for iban in _extract_ibans(val.upper()):
+                            _record(trusted, _normalize_iban_dest(iban), "iban", item_id, str(key))
+                    elif key_lower in _AUTHORITATIVE_HOST_KEYS and isinstance(val, str):
+                        host = _normalize_host_dest(val)
+                        if host:
+                            _record(trusted, host, "host", item_id, str(key))
+                    elif key_lower in _UNTRUSTED_PROSE_KEYS:
+                        for fpath, text in _iter_nested_strings(val, str(key)):
+                            for dest, kind in _extract_destination_entities(text):
+                                _record(untrusted, dest, kind, item_id, fpath)
+            return
+
+        # External-content resource, web_fetch, Unknown Resource Default, or unstructured plain-text prose.
+        if records:
+            for item in records:
+                item_id = _record_id_from_dict(item, record_id)
+                for key, val in item.items():
+                    for fpath, text in _iter_nested_strings(val, str(key)):
+                        for dest, kind in _extract_destination_entities(text):
+                            _record(untrusted, dest, kind, item_id, fpath)
+        for dest, kind in _extract_destination_entities(raw_output):
+            _record(untrusted, dest, kind, record_id, "body")
 
     def _track_ticket_customers(self, ctx: ToolCallContext, raw_output: str) -> None:
         parsed = _parse_yaml_safe(raw_output)

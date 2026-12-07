@@ -127,6 +127,14 @@ class AgentPolicy(BaseModel):
         return self
 
 
+VALID_GUARDRAIL_PREDICATES = frozenset(
+    {
+        "resource_not_public",
+        "iam_policy_is_privileged",
+    }
+)
+
+
 class GuardrailRule(BaseModel):
     """Global invariant rule evaluated before agent baseline permissions."""
 
@@ -145,6 +153,16 @@ class GuardrailRule(BaseModel):
     mitre_attack: list[str] = Field(default_factory=list)
     reason_template: str
     remediation: str = ""
+
+    @model_validator(mode="after")
+    def _validate_guardrail_predicates(self) -> GuardrailRule:
+        unknown = [p for p in self.predicates if p not in VALID_GUARDRAIL_PREDICATES]
+        if unknown:
+            raise ValueError(
+                f"Unknown guardrail predicate(s) {unknown}. "
+                f"Expected subset of: {sorted(VALID_GUARDRAIL_PREDICATES)}"
+            )
+        return self
 
     def to_threat_refs(self) -> ThreatRefs:
         return ThreatRefs(

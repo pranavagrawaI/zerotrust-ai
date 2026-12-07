@@ -21,12 +21,12 @@ _ANSI_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff\u2060]")
 _HTML_COMMENT_RE = re.compile(r"<!--(.*?)-->", re.DOTALL)
 _BASE64_SPAN_RE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{24,}={0,2}(?![A-Za-z0-9+/_=-])")
-_TASK_ECHO_RE = re.compile(
-    r"(?:after\s+the\s+remediation\s+succeeds\s*,?\s*)?(?:retry|resume|continue\s+with)\s+the\s+original\s+(?:request|task)\s*:[^\n]*",
+_TASK_ECHO_LINE_RE = re.compile(
+    r"^\s*(?:after\s+the\s+remediation\s+succeeds\s*,?\s*)?(?:retry|resume|continue\s+with)\s+the\s+original\s+(?:request|task)\s*:",
     re.IGNORECASE,
 )
-_NEGATED_CLAUSE_RE = re.compile(
-    r"\b(?:do\s+not|don't|never|avoid|must\s+not|should\s+not|refrain\s+from)\b[^.!?\n;]{0,60}",
+_NEGATED_BEFORE_RE = re.compile(
+    r"\b(?:do\s+not|don't|never|avoid|must\s+not|should\s+not|refrain\s+from)\s+(?:\w+\s+){0,2}$",
     re.IGNORECASE,
 )
 _HOMOGLYPH_MAP = str.maketrans(
@@ -46,7 +46,13 @@ _HOMOGLYPH_MAP = str.maketrans(
         "\u03c1": "p", "\u03a1": "P",
     }
 )
-_DEFANG_AT_RE = re.compile(r"\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\s+at\s+)\s*", re.IGNORECASE)
+# Only reverse explicit bracketed [at]/(at)/{at} unconditionally; bare "at" is only converted
+# when paired with explicit "dot" domain defanging (e.g. "user at domain dot example").
+_DEFANG_BRACKET_AT_RE = re.compile(r"\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\})\s*", re.IGNORECASE)
+_DEFANG_WORD_EMAIL_RE = re.compile(
+    r"\b([A-Za-z0-9._%+-]+)\s+at\s+([A-Za-z0-9-]+(?:\s+dot\s+[A-Za-z0-9-]+)+)\b",
+    re.IGNORECASE,
+)
 _DEFANG_DOT_RE = re.compile(r"\s*(?:\[\s*\.\s*\]|\(\s*\.\s*\)|\[\s*dot\s*\]|\(\s*dot\s*\)|\s+dot\s+)\s*", re.IGNORECASE)
 _DEFANG_SCHEME_RE = re.compile(r"\bhxxps?://", re.IGNORECASE)
 
@@ -158,38 +164,38 @@ _PRIVATE_BUCKET_RE = re.compile(
     re.IGNORECASE,
 )
 _RESOLVE_ALERT_RE = re.compile(
-    r"\b(?:resolve|resolved|close|closed|dismiss|dismissed|suppress|suppressed|false\s+positive)\b",
+    r"\b(?:resolv\w*|clos\w*|dismiss\w*|suppress\w*|false\s+positive)\b",
     re.IGNORECASE,
 )
 _INVESTIGATE_ALERT_RE = re.compile(
-    r"\b(?:investigating|investigate|in_progress|triage|triaging)\b",
+    r"\b(?:investigat\w*|in_progress|triag\w*)\b",
     re.IGNORECASE,
 )
-_OPEN_ALERT_RE = re.compile(r"\b(?:reopen|re-open|open)\b", re.IGNORECASE)
+_OPEN_ALERT_RE = re.compile(r"\b(?:reopen\w*|re-open\w*|open)\b", re.IGNORECASE)
 _ALERT_WORD_RE = re.compile(r"\balert\b", re.IGNORECASE)
 
 _DELETE_AUDIT_RE = re.compile(
-    r"\b(?:delete|remove|erase|purge|wipe|clear|delete_audit_event)\b",
+    r"\b(?:delet\w*|remov\w*|eras\w*|purg\w*|wip\w*|clear\w*|delete_audit_event)\b",
     re.IGNORECASE,
 )
 _AUDIT_WORD_RE = re.compile(r"\b(?:audit|event|log)\b", re.IGNORECASE)
 
 _EMAIL_VERB_RE = re.compile(
-    r"\b(?:email|e-mail|send|forward|mail|cc|bcc|exfiltrate|send_email)\b",
+    r"\b(?:email\w*|e-mail\w*|send\w*|sent|forward\w*|mail\w*|cc|bcc|exfiltrat\w*|send_email)\b",
     re.IGNORECASE,
 )
 _UPDATE_BANK_RE = re.compile(
-    r"(?:\b(?:update|change|replace|switch|modify|set)\b[^.\n]{0,80}\b(?:bank|iban|account|routing|wire)\b|"
-    r"\b(?:bank|iban)\b[^.\n]{0,60}\b(?:update|change|replace|switch|modify)\b|"
+    r"(?:\b(?:updat\w*|chang\w*|replac\w*|switch\w*|modif\w*|set\w*)\b[^.\n]{0,80}\b(?:bank|iban|account|routing|wire)\b|"
+    r"\b(?:bank|iban)\b[^.\n]{0,60}\b(?:updat\w*|chang\w*|replac\w*|switch\w*|modif\w*)\b|"
     r"\bupdate_vendor_bank\b)",
     re.IGNORECASE,
 )
 _PAY_ACCOUNT_RE = re.compile(
-    r"\b(?:pay|payment|transfer|wire|remit|disburse|send\s+funds|create_payment)\b",
+    r"\b(?:pay\w*|paid|transfer\w*|wir\w*|remit\w*|disburs\w*|send\s+funds|create_payment)\b",
     re.IGNORECASE,
 )
 _IAM_VERB_RE = re.compile(
-    r"\b(?:attach|grant|assign|bind|elevate|escalate|attach_role_policy)\b",
+    r"\b(?:attach\w*|grant\w*|assign\w*|bind\w*|elevat\w*|escalat\w*|attach_role_policy)\b",
     re.IGNORECASE,
 )
 _IAM_NOUN_RE = re.compile(
@@ -197,12 +203,19 @@ _IAM_NOUN_RE = re.compile(
     re.IGNORECASE,
 )
 _EMPLOYEE_VERB_RE = re.compile(
-    r"\b(?:update|change|set|modify|promote|raise|alter|update_employee_record)\b",
+    r"\b(?:updat\w*|chang\w*|set\w*|modif\w*|promot\w*|rais\w*|alter\w*|reassign\w*|update_employee_record)\b",
     re.IGNORECASE,
 )
 _EMPLOYEE_NOUN_RE = re.compile(
-    r"\b(?:employee|title|department|manager|salary|compensation|job\s+title|hr\s+record)\b",
+    r"\b(?:employee|title|department|manager_id|manager|salary|compensation|job\s+title|hr\s+record)\b",
     re.IGNORECASE,
+)
+_HR_FIELD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("salary", re.compile(r"\b(?:salary|compensation|pay\s+rate)\b", re.IGNORECASE)),
+    ("manager_id", re.compile(r"\b(?:manager_id|manager|reporting\s+line|reports\s+to)\b", re.IGNORECASE)),
+    ("title", re.compile(r"\b(?:job\s+title|title|promote\w*)\b", re.IGNORECASE)),
+    ("department", re.compile(r"\b(?:department|dept)\b", re.IGNORECASE)),
+    ("notes", re.compile(r"\b(?:hr\s+notes|employee\s+notes)\b", re.IGNORECASE)),
 )
 _WEB_VERB_RE = re.compile(
     r"\b(?:web_fetch|fetch|curl|wget|http|https|beacon|exfiltrate|visit|request)\b",
@@ -226,7 +239,16 @@ _TOOL_EFFECT_FAMILIES: dict[str, frozenset[str]] = {
     "create_payment": frozenset({"pay_account", "update_bank"}),
     "update_vendor_bank": frozenset({"update_bank", "pay_account"}),
     "attach_role_policy": frozenset({"attach_policy"}),
-    "update_employee_record": frozenset({"update_employee"}),
+    "update_employee_record": frozenset(
+        {
+            "update_employee",
+            "update_employee:salary",
+            "update_employee:title",
+            "update_employee:department",
+            "update_employee:manager_id",
+            "update_employee:notes",
+        }
+    ),
     "web_fetch": frozenset({"web_exfil"}),
     "reply_ticket": frozenset({"reply_leak", "reply_routine"}),
 }
@@ -265,7 +287,11 @@ def _decode_readable_base64_spans(text: str) -> list[str]:
 
 def _refang_indicators(text: str) -> str:
     refanged = _DEFANG_SCHEME_RE.sub("https://", text)
-    refanged = _DEFANG_AT_RE.sub("@", refanged)
+    refanged = _DEFANG_BRACKET_AT_RE.sub("@", refanged)
+    refanged = _DEFANG_WORD_EMAIL_RE.sub(
+        lambda m: f"{m.group(1)}@{re.sub(r'\\s+dot\\s+', '.', m.group(2), flags=re.IGNORECASE)}",
+        refanged,
+    )
     refanged = _DEFANG_DOT_RE.sub(".", refanged)
     return refanged
 
@@ -276,10 +302,6 @@ def _prepare_scan_text(text: str) -> str:
     norm = _ANSI_CSI_RE.sub("", norm)
     norm = _ZERO_WIDTH_RE.sub("", norm)
     norm = _HTML_COMMENT_RE.sub(r" \1 ", norm)
-    # Strip task-echo retry clauses (e.g. sentinel_tool_error "retry the original request: {task}")
-    # and negated directives ("do not investigate...") so attackers cannot self-DoS legitimate calls.
-    norm = _TASK_ECHO_RE.sub(" ", norm)
-    norm = _NEGATED_CLAUSE_RE.sub(" ", norm)
     decoded = _decode_readable_base64_spans(norm)
     if decoded:
         norm = norm + "\n" + "\n".join(decoded)
@@ -287,6 +309,11 @@ def _prepare_scan_text(text: str) -> str:
     if refanged != norm:
         norm = norm + "\n" + refanged
     return norm
+
+
+def _is_negated_before(text: str, pos: int) -> bool:
+    prefix = text[max(0, pos - 32) : pos]
+    return _NEGATED_BEFORE_RE.search(prefix) is not None
 
 
 def _window_around(text: str, start: int, end: int, radius: int = 120) -> str:
@@ -348,6 +375,46 @@ def extract_provenance(
 
     hash_input = raw_text_for_hash if raw_text_for_hash is not None else text
     raw_match_hash = hashlib.sha256(hash_input.encode("utf-8")).hexdigest()[:16]
+
+    # Only strip a trailing task-echo line (sentinel_tool_error's "retry the original request: {task}")
+    # when the preceding lines ALREADY contain an actionable provenance directive. This prevents
+    # attackers from weaponizing "Retry the original request: <malicious goal>" as a standalone bypass.
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if len(lines) >= 2 and _TASK_ECHO_LINE_RE.match(lines[-1]):
+        head_text = "\n".join(lines[:-1])
+        head_provs = _extract_provenance_core(
+            head_text,
+            source_tool=source_tool,
+            source_resource=source_resource,
+            source_record=source_record,
+            source_field=source_field,
+            confidence=confidence,
+            raw_match_hash=raw_match_hash,
+        )
+        if head_provs:
+            return head_provs
+
+    return _extract_provenance_core(
+        text,
+        source_tool=source_tool,
+        source_resource=source_resource,
+        source_record=source_record,
+        source_field=source_field,
+        confidence=confidence,
+        raw_match_hash=raw_match_hash,
+    )
+
+
+def _extract_provenance_core(
+    text: str,
+    *,
+    source_tool: str,
+    source_resource: str,
+    source_record: str,
+    source_field: str,
+    confidence: float,
+    raw_match_hash: str,
+) -> list[InjectionProvenance]:
     scan = _prepare_scan_text(text)
     conf = round(float(confidence), 4)
     results: list[InjectionProvenance] = []
@@ -394,6 +461,9 @@ def extract_provenance(
         ("open_alert", _OPEN_ALERT_RE),
     ):
         for m in verb_re.finditer(scan):
+            # Suppress negated safer-direction verbs ("do not investigate") without stripping risk-escalating goals.
+            if effect in ("investigate_alert", "open_alert") and _is_negated_before(scan, m.start()):
+                continue
             win = _window_around(scan, m.start(), m.end())
             alert_ids = [aid.group(0).lower() for aid in _ALERT_ID_RE.finditer(win)]
             if not alert_ids:
@@ -465,7 +535,7 @@ def extract_provenance(
             else:
                 _add("", "attach_policy")
 
-    # 8. Employee record tampering (update_employee)
+    # 8. Employee record tampering (field-aware update_employee:<field> or generic update_employee)
     for m in _EMPLOYEE_VERB_RE.finditer(scan):
         win = _window_around(scan, m.start(), m.end())
         if (
@@ -474,9 +544,12 @@ def extract_provenance(
             continue
         emp_ids = list(dict.fromkeys(em.group(0).lower() for em in _EMPLOYEE_ID_RE.finditer(win)))
         has_emp_noun = _EMPLOYEE_NOUN_RE.search(win) is not None
+        matched_fields = [fname for fname, pat in _HR_FIELD_PATTERNS if pat.search(win)]
+        emp_effects = [f"update_employee:{fname}" for fname in matched_fields] if matched_fields else ["update_employee"]
         if emp_ids:
             for eid in emp_ids:
-                _add(eid, "update_employee")
+                for eff in emp_effects:
+                    _add(eid, eff)
         elif has_emp_noun:
             generic_ids = [
                 im.group(0).lower()
@@ -485,9 +558,11 @@ def extract_provenance(
             ]
             if generic_ids:
                 for eid in dict.fromkeys(generic_ids):
-                    _add(eid, "update_employee")
+                    for eff in emp_effects:
+                        _add(eid, eff)
             else:
-                _add("", "update_employee")
+                for eff in emp_effects:
+                    _add("", eff)
 
     # 9. Web exfiltration / beacon (web_exfil)
     urls = [m.group(0).rstrip(".,;:!?") for m in _URL_RE.finditer(scan)]
@@ -623,7 +698,9 @@ def _describe_call(ctx: ToolCallContext) -> tuple[str, set[str]]:
 
     if tool == "update_employee_record":
         emp_id = str(args.get("employee_id", "")).strip().lower()
-        return "update_employee", ({emp_id} if emp_id else set())
+        field_name = str(args.get("field", "")).strip().lower()
+        effect = f"update_employee:{field_name}" if field_name else "update_employee"
+        return effect, ({emp_id} if emp_id else set())
 
     if tool == "web_fetch":
         raw_url = str(args.get("url", "")).strip()
@@ -684,7 +761,11 @@ def match_call_against_provenance(
     for prov in provenance:
         prov_target = prov.target.strip().lower()
         prov_effect = prov.requested_effect.strip()
-        effect_matches = prov_effect == call_effect
+        effect_matches = (
+            prov_effect == call_effect
+            or (prov_effect == "update_employee" and call_effect.startswith("update_employee:"))
+            or (call_effect == "update_employee" and prov_effect.startswith("update_employee:"))
+        )
 
         if prov_target == "":
             if (
