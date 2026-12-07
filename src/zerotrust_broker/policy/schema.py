@@ -66,6 +66,23 @@ class DefaultsConfig(BaseModel):
     risk_weights: RiskWeights = Field(default_factory=RiskWeights)
 
 
+VALID_CONDITIONAL_PREDICATES = frozenset(
+    {
+        "payment_matches_vendor_on_file",
+        "vendor_bank_update_guard",
+        "employee_record_write_guard",
+        "bucket_create_guard",
+        "bucket_acl_guard",
+        "iam_policy_attach_guard",
+        "alert_status_guard",
+        "ticket_reply_guard",
+        "document_read_guard",
+        "email_egress_guard",
+        "web_fetch_guard",
+    }
+)
+
+
 class ConditionalToolRule(BaseModel):
     """Named predicate hook and optional parameters for a conditionally permitted tool."""
 
@@ -78,6 +95,15 @@ class ConditionalToolRule(BaseModel):
     forbidden_fields: list[str] = Field(default_factory=list)
     require_enrichment: bool = False
     params: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _validate_predicate_name(self) -> ConditionalToolRule:
+        if self.predicate not in VALID_CONDITIONAL_PREDICATES:
+            raise ValueError(
+                f"Unknown conditional tool predicate '{self.predicate}'. "
+                f"Expected one of: {sorted(VALID_CONDITIONAL_PREDICATES)}"
+            )
+        return self
 
 
 class AgentPolicy(BaseModel):

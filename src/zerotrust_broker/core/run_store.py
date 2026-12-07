@@ -35,7 +35,13 @@ class BoundedRunStore:
         existing = self._store.get(session_id)
         if existing is not None:
             self._store.move_to_end(session_id)
-        return existing
+            return existing
+        # Fallback lookup by bare run_id when stored under agent-scoped key "{agent}:{run_id}".
+        for key, state in self._store.items():
+            if state.run_id == session_id:
+                self._store.move_to_end(key)
+                return state
+        return None
 
     def snapshot(self) -> dict[str, RunState]:
         return dict(self._store)

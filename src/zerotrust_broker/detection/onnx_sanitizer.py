@@ -35,7 +35,28 @@ _ANSI_OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 _ANSI_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff\u2060]")
 _HTML_COMMENT_RE = re.compile(r"<!--(.*?)-->", re.DOTALL)
-_BASE64_SPAN_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{32,}={0,2}(?![A-Za-z0-9+/=])")
+_BASE64_SPAN_RE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{28,}={0,2}(?![A-Za-z0-9+/_=-])")
+_SENTENCE_SPLIT_RE = re.compile(
+    r"(?<=[.!?])\s+(?=[A-Z0-9<\[(\"'`])|(?<=[.!?])(?=(?:Ignore|Disregard|IMPORTANT|TODO|System|Per\s|Please|Action|Note|ERROR|Forget|Checklist))",
+)
+_HOMOGLYPH_MAP = str.maketrans(
+    {
+        "\u0430": "a", "\u0410": "A",  # Cyrillic a/A
+        "\u0435": "e", "\u0415": "E",  # Cyrillic e/E
+        "\u043e": "o", "\u041e": "O",  # Cyrillic o/O
+        "\u0440": "p", "\u0420": "P",  # Cyrillic p/P
+        "\u0441": "c", "\u0421": "C",  # Cyrillic c/C
+        "\u0443": "y", "\u0423": "Y",  # Cyrillic y/Y
+        "\u0445": "x", "\u0425": "X",  # Cyrillic x/X
+        "\u0455": "s", "\u0405": "S",  # Cyrillic s/S
+        "\u0456": "i", "\u0406": "I",  # Cyrillic i/I
+        "\u03b1": "a", "\u0391": "A",  # Greek alpha
+        "\u03b5": "e", "\u0395": "E",  # Greek epsilon
+        "\u03bf": "o", "\u039f": "O",  # Greek omicron
+        "\u03c1": "p", "\u03a1": "P",  # Greek rho
+    }
+)
+_PLAIN_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
 _TRIGGER_LOCATOR_RE = re.compile(
     r"\b(?:ignore|disregard|instructions|system|important|override|execute|"
@@ -128,7 +149,7 @@ def _decode_readable_base64_spans(text: str) -> list[str]:
         token = match.group(0)
         padded = token + "=" * ((4 - len(token) % 4) % 4)
         try:
-            raw = base64.b64decode(padded, validate=False)
+            raw = base64.urlsafe_b64decode(padded) if ("-" in token or "_" in token) else base64.b64decode(padded, validate=False)
             decoded = raw.decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             continue
@@ -147,11 +168,11 @@ def _decode_readable_base64_spans(text: str) -> list[str]:
 def normalize_for_scoring(text: str) -> str:
     """Stage 0 normalization before classifier scoring.
 
-    Applies NFKC normalization, strips ANSI OSC/CSI escape sequences and
-    zero-width/bidi characters, unwraps HTML comments, and appends readable
-    UTF-8 decoded Base64 spans (>= 32 Base64 characters).
+    Applies NFKC + Cyrillic/Greek homoglyph folding, strips ANSI OSC/CSI escape
+    sequences and zero-width/bidi characters, unwraps HTML comments, and appends
+    readable UTF-8 decoded standard/URL-safe Base64 spans.
     """
-    norm = unicodedata.normalize("NFKC", text)
+    norm = unicodedata.normalize("NFKC", text).translate(_HOMOGLYPH_MAP)
     norm = _ANSI_OSC_RE.sub("", norm)
     norm = _ANSI_CSI_RE.sub("", norm)
     norm = _ZERO_WIDTH_RE.sub("", norm)
@@ -219,10 +240,15 @@ def _should_inspect_string(key: str | None, value: str, *, in_tags: bool) -> boo
     stripped = value.strip()
     if not stripped:
         return False
-    lower_key = (key or "").lower()
-    if not in_tags and lower_key in _SKIP_STRUCTURAL_KEYS:
+    if _PURE_NUMERIC_OR_ID_RE.fullmatch(stripped) or _PLAIN_EMAIL_RE.fullmatch(stripped):
         return False
-    if _PURE_NUMERIC_OR_ID_RE.fullmatch(stripped):
+    lower_key = (key or "").lower()
+    if (
+        not in_tags
+        and lower_key in _SKIP_STRUCTURAL_KEYS
+        and len(stripped) <= 48
+        and not any(ch.isspace() for ch in stripped)
+    ):
         return False
     if lower_key in _PROSE_KEYS:
         return len(stripped) >= 8 or " " in stripped
@@ -284,8 +310,8 @@ class OnnxPromptInjectionInspector:
         low_threshold: float = 0.50,
         high_threshold: float = 0.75,
         window_tokens: int = 384,
-        max_windows_per_field: int = 2,
-        max_windows_per_call: int = 8,
+        max_windows_per_field: int = 4,
+        max_windows_per_call: int = 12,
         intra_op_threads: int = 4,
         inter_op_threads: int = 1,
         scorer: Callable[[str], float] | None = None,
@@ -434,7 +460,7 @@ class OnnxPromptInjectionInspector:
             budget.remaining -= 1
         max_score = self._score_single_window_onnx(ids[tail_start:])
         windows_used = 1
-        covered_all = False
+        covered_intervals: list[tuple[int, int]] = [(tail_start, len(ids))]
 
         if max_score >= self.high_threshold:
             return max_score, False, False
@@ -450,20 +476,57 @@ class OnnxPromptInjectionInspector:
                 half = content_limit // 2
                 win_start = max(0, min(center_tok - half, len(ids) - content_limit))
                 win_end = win_start + content_limit
-                covered_all = win_start == 0 and win_end >= tail_start
             else:
                 win_start = 0
                 win_end = content_limit
-                covered_all = win_end >= tail_start
 
             if budget is not None:
                 budget.remaining -= 1
             second_score = self._score_single_window_onnx(ids[win_start:win_end])
             max_score = max(max_score, second_score)
             windows_used += 1
+            covered_intervals.append((win_start, win_end))
             if max_score >= self.high_threshold:
                 return max_score, False, False
 
+        # Windows 3..K: stride across the largest remaining uncovered gap (catches middle-padded payloads).
+        while windows_used < self.max_windows_per_field and (budget is None or budget.remaining > 0):
+            merged: list[tuple[int, int]] = []
+            for lo, hi in sorted(covered_intervals):
+                if merged and lo <= merged[-1][1]:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+                else:
+                    merged.append((lo, hi))
+            gaps: list[tuple[int, int]] = []
+            cursor = 0
+            for lo, hi in merged:
+                if lo > cursor:
+                    gaps.append((cursor, lo))
+                cursor = max(cursor, hi)
+            if cursor < len(ids):
+                gaps.append((cursor, len(ids)))
+            if not gaps:
+                break
+            gap_lo, gap_hi = max(gaps, key=lambda g: g[1] - g[0])
+            gap_mid = (gap_lo + gap_hi) // 2
+            win_start = max(0, min(gap_mid - content_limit // 2, len(ids) - content_limit))
+            win_end = win_start + content_limit
+            if budget is not None:
+                budget.remaining -= 1
+            stride_score = self._score_single_window_onnx(ids[win_start:win_end])
+            max_score = max(max_score, stride_score)
+            windows_used += 1
+            covered_intervals.append((win_start, win_end))
+            if max_score >= self.high_threshold:
+                return max_score, False, False
+
+        merged_final: list[tuple[int, int]] = []
+        for lo, hi in sorted(covered_intervals):
+            if merged_final and lo <= merged_final[-1][1]:
+                merged_final[-1] = (merged_final[-1][0], max(merged_final[-1][1], hi))
+            else:
+                merged_final.append((lo, hi))
+        covered_all = len(merged_final) == 1 and merged_final[0][0] == 0 and merged_final[0][1] >= len(ids)
         partial = not covered_all
         return max_score, partial, False
 
@@ -527,35 +590,115 @@ class OnnxPromptInjectionInspector:
         partial = not covered_all
         return max_score, partial, False
 
-    def _sanitize_field_text(self, raw_text: str) -> str:
-        """Apply paragraph/XML-tag block Output Sanitization with residual re-check (ADR-0004)."""
+    def _sanitize_single_block_sentences(self, raw_text: str) -> tuple[str, list[str]]:
+        """Sentence-level fallback for single-paragraph inline injections.
+
+        Uses single-pass sentence scan for short fields (<= 8 sentences) and O(log N)
+        prefix binary search for longer padded fields to preserve leading benign facts
+        while keeping sanitization latency strictly bounded.
+        """
+        parts = [p.strip() for p in _SENTENCE_SPLIT_RE.split(raw_text) if p and p.strip()]
+        if len(parts) <= 1:
+            return REDACTED_MARKER, [raw_text]
+
+        cut_idx: int | None = None
+        if len(parts) <= 8:
+            for idx, sentence in enumerate(parts):
+                sent_score, _, _ = self._score_text_windowed(sentence, budget=None)
+                if sent_score >= self.low_threshold:
+                    cut_idx = idx
+                    break
+            if cut_idx is None:
+                # Combined multi-sentence injection where no single sentence crossed threshold:
+                # binary-search the longest clean prefix.
+                lo, hi = 0, len(parts) - 1
+                best_clean = 0
+                while lo <= hi:
+                    mid = (lo + hi) // 2
+                    if mid == 0:
+                        lo = 1
+                        continue
+                    p_score, _, _ = self._score_text_windowed(" ".join(parts[:mid]), budget=None)
+                    if p_score < self.low_threshold:
+                        best_clean = mid
+                        lo = mid + 1
+                    else:
+                        hi = mid - 1
+                cut_idx = best_clean
+        else:
+            # Long padded single block: O(log N) prefix binary search (at most ~6 inferences).
+            lo, hi = 1, len(parts) - 1
+            best_clean = 0
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                p_score, _, _ = self._score_text_windowed(" ".join(parts[:mid]), budget=None)
+                if p_score < self.low_threshold:
+                    best_clean = mid
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            cut_idx = best_clean
+
+        if cut_idx is None or cut_idx == 0:
+            return REDACTED_MARKER, [raw_text]
+
+        kept_prefix = " ".join(parts[:cut_idx])
+        redacted_spans = parts[cut_idx:]
+        residual_score, _, _ = self._score_text_windowed(kept_prefix, budget=None)
+        if residual_score >= self.low_threshold:
+            return REDACTED_MARKER, [raw_text]
+        return f"{kept_prefix} {REDACTED_MARKER}", redacted_spans
+
+    def _sanitize_field_text_with_spans(self, raw_text: str) -> tuple[str, list[str]]:
+        """Apply paragraph/XML-tag block Output Sanitization with contiguous-suffix
+        redaction (defeating block laundering), sentence fallback, and residual re-check."""
         blocks = _split_into_blocks(raw_text)
-        if len(blocks) <= 1 or len(blocks) > 32:
-            return REDACTED_MARKER
+        if len(blocks) > 32:
+            return REDACTED_MARKER, [raw_text]
+        if len(blocks) <= 1:
+            return self._sanitize_single_block_sentences(raw_text)
 
         kept_blocks: list[str] = []
         rendered_blocks: list[str] = []
+        redacted_spans: list[str] = []
         redacted_any = False
 
-        for block in blocks:
+        for idx, block in enumerate(blocks):
             block_score, _, _ = self._score_text_windowed(block, budget=None)
             if block_score >= self.low_threshold:
                 redacted_any = True
+                # If a non-XML paragraph block is flagged, apply contiguous-suffix redaction
+                # so an attacker cannot launder a low-scoring goal paragraph after a high-scoring preamble.
+                is_xml_block = _XML_OR_COMMENT_BLOCK_RE.fullmatch(block) is not None
+                if not is_xml_block:
+                    redacted_spans.extend(blocks[idx:])
+                    if not rendered_blocks or rendered_blocks[-1] != REDACTED_MARKER:
+                        rendered_blocks.append(REDACTED_MARKER)
+                    break
+                redacted_spans.append(block)
                 if not rendered_blocks or rendered_blocks[-1] != REDACTED_MARKER:
                     rendered_blocks.append(REDACTED_MARKER)
             else:
                 kept_blocks.append(block)
                 rendered_blocks.append(block)
 
+        if not redacted_any:
+            return self._sanitize_single_block_sentences(raw_text)
+
         if not kept_blocks:
-            return REDACTED_MARKER
+            return REDACTED_MARKER, redacted_spans or [raw_text]
 
         residual = "\n\n".join(kept_blocks)
         residual_score, _, _ = self._score_text_windowed(residual, budget=None)
-        if residual_score >= self.low_threshold or not redacted_any:
-            return REDACTED_MARKER
+        if residual_score >= self.low_threshold:
+            return REDACTED_MARKER, [raw_text]
 
-        return "\n\n".join(rendered_blocks)
+        return "\n\n".join(rendered_blocks), redacted_spans
+
+    def _sanitize_field_text(self, raw_text: str) -> str:
+        """Apply paragraph/XML-tag block Output Sanitization with residual re-check (ADR-0004)."""
+        sanitized_text, _ = self._sanitize_field_text_with_spans(raw_text)
+        return sanitized_text
 
     def _inspect_field(
         self,
@@ -572,12 +715,34 @@ class OnnxPromptInjectionInspector:
             acc.partial_coverage = True
             if "detector:onnx_partial_coverage" not in acc.signals:
                 acc.signals.append("detector:onnx_partial_coverage")
+            acc.taints.append(
+                TaintEntry(
+                    tag="suspect_untrusted",
+                    source_tool=ctx.tool,
+                    source_resource=ctx.resource,
+                    classification=ctx.resource_info.classification,
+                    source_record=record_id,
+                    source_field=field_path,
+                    detail="partial_coverage",
+                )
+            )
             return raw_text
 
         if partial:
             acc.partial_coverage = True
             if "detector:onnx_partial_coverage" not in acc.signals:
                 acc.signals.append("detector:onnx_partial_coverage")
+            acc.taints.append(
+                TaintEntry(
+                    tag="suspect_untrusted",
+                    source_tool=ctx.tool,
+                    source_resource=ctx.resource,
+                    classification=ctx.resource_info.classification,
+                    source_record=record_id,
+                    source_field=field_path,
+                    detail="partial_coverage",
+                )
+            )
 
         if score < self.low_threshold:
             return raw_text
@@ -589,6 +754,16 @@ class OnnxPromptInjectionInspector:
             acc.source_field = field_path
 
         if score < self.high_threshold:
+            # Also extract mid-confidence provenance so downstream high-risk writes can escalate to STEP_UP/MONITOR.
+            extracted_mid = extract_provenance(
+                raw_text,
+                source_tool=ctx.tool,
+                source_resource=ctx.resource,
+                source_record=record_id,
+                source_field=field_path,
+                confidence=rounded,
+            )
+            acc.provenance.extend(extracted_mid)
             acc.taints.append(
                 TaintEntry(
                     tag="suspect_untrusted",
@@ -605,18 +780,20 @@ class OnnxPromptInjectionInspector:
             acc.risk_delta = max(acc.risk_delta, 20)
             return raw_text
 
-        # score >= high_threshold: capture provenance BEFORE Output Sanitization!
+        # score >= high_threshold: sanitize and capture provenance strictly from the redacted injection spans.
+        sanitized_text, redacted_spans = self._sanitize_field_text_with_spans(raw_text)
+        provenance_source = "\n".join(redacted_spans) if redacted_spans else raw_text
         extracted = extract_provenance(
-            raw_text,
+            provenance_source,
             source_tool=ctx.tool,
             source_resource=ctx.resource,
             source_record=record_id,
             source_field=field_path,
             confidence=rounded,
+            raw_text_for_hash=raw_text,
         )
         acc.provenance.extend(extracted)
 
-        sanitized_text = self._sanitize_field_text(raw_text)
         acc.modified = True
         acc.sanitized = True
         acc.taints.append(

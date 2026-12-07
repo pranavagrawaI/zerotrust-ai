@@ -99,7 +99,12 @@ def verify_audit_log(
             defect="io_error",
         )
 
-    indexed_lines = [(idx, line) for idx, line in enumerate(raw_text.splitlines(), 1) if line.strip()]
+    # Split strictly on LF so Unicode U+2028/U+2029 inside JSON string literals never break JSONL parsing.
+    indexed_lines = [
+        (idx, line.rstrip("\r"))
+        for idx, line in enumerate(raw_text.split("\n"), 1)
+        if line.strip()
+    ]
     if not indexed_lines:
         return VerificationResult(
             exit_code=EXIT_TAMPERED,

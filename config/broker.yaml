@@ -27,8 +27,8 @@ pipeline:
         low_threshold: 0.50
         high_threshold: 0.75
         window_tokens: 384
-        max_windows_per_field: 2
-        max_windows_per_call: 8
+        max_windows_per_field: 4
+        max_windows_per_call: 12
         intra_op_threads: 4
         inter_op_threads: 1
 

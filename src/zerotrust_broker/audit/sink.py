@@ -125,7 +125,8 @@ class SignedAnchoredJsonlSink:
             return
 
         raw_text = self._path.read_text(encoding="utf-8")
-        non_empty_lines = [line for line in raw_text.splitlines() if line.strip()]
+        # Split strictly on LF so Unicode U+2028/U+2029 inside JSON string literals never split a JSONL record.
+        non_empty_lines = [line.rstrip("\r") for line in raw_text.split("\n") if line.strip()]
         if not non_empty_lines:
             self._seq = 0
             self._prev_hash = GENESIS_PREV_HASH

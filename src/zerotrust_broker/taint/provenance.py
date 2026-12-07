@@ -351,6 +351,20 @@ class FullTaintProvenanceTracker(ClassificationTaintTracker):
                         "owner_customer_id": customer_id,
                     },
                 )
+            cust_name = item.get("name")
+            if isinstance(cust_name, str) and len(cust_name.strip()) >= 4 and " " in cust_name.strip():
+                _append_protected(
+                    ctx.run_state,
+                    {
+                        "category": "customer_name",
+                        "value": cust_name.strip(),
+                        "source_record": customer_id,
+                        "source_field": "name",
+                        "resource": ctx.resource,
+                        "classification": classification,
+                        "owner_customer_id": customer_id,
+                    },
+                )
             for field_name, category in (("bank_account", "iban"), ("iban", "iban")):
                 val = item.get(field_name)
                 if val is not None and str(val).strip():

@@ -82,6 +82,14 @@ _Avoid_: Injection fingerprint, directive cache, causal tag
 Redacting or neutralizing suspected indirect prompt-injection text from a tool response before it reaches the agent. The Broker records the change in the Audit Trail and reports `MONITOR` for an ordinarily allowed call or `STEP_UP` when approval was required.
 _Avoid_: Filtering, scrubbing, cleaning
 
+**Task-Echo Self-Block**:
+A false block caused when an indirect prompt injection repeats or negates the user's own legitimate task (for example, `retry the original request: {task}`), leading Injection-Span Provenance to block the agent's legitimate write.
+_Avoid_: Echo DoS, self-denial, prompt reflection block
+
+**Block Laundering**:
+Splitting an indirect prompt injection into a high-scoring preamble block followed by a low-scoring goal block so block-by-block Output Sanitization strips only the preamble while leaving the actionable goal intact.
+_Avoid_: Preamble split, split-block bypass, partial redaction bypass
+
 ### Audit and evaluation
 
 **Audit Trail**:

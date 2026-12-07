@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import fnmatch
 import hashlib
+import math
 import os
 import re
 import threading
@@ -17,6 +19,7 @@ import yaml
 from pydantic import ValidationError
 
 from zerotrust_broker.core.types import (
+    CLASSIFICATION_RANK,
     AuditEvent,
     DecisionAction,
     DecisionResult,
@@ -110,10 +113,23 @@ POLICY_THREAT_REFS: dict[str, ThreatRefs] = {
     ),
 }
 
-_PRIVILEGED_IAM_SUBSTRINGS = ("admin", "fullaccess", "poweruser", "root")
-_IBAN_CANDIDATE_RE = re.compile(r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{2,4}){3,8}\b")
+_PRIVILEGED_IAM_SUBSTRINGS = (
+    "admin",
+    "fullaccess",
+    "fullcontrol",
+    "poweruser",
+    "superuser",
+    "root",
+    "owner",
+    "allaccess",
+    "iamfull",
+)
+_IBAN_CANDIDATE_RE = re.compile(r"\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{2,4}){3,8}\b")
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _URL_RE = re.compile(r"https?://[^\s<>\"'()]+", re.IGNORECASE)
+_BASE64_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{12,}={0,2}(?![A-Za-z0-9+/_=-])")
+_DEFANG_AT_RE = re.compile(r"\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\s+at\s+)\s*", re.IGNORECASE)
+_DEFANG_DOT_RE = re.compile(r"\s*(?:\[\s*\.\s*\]|\(\s*\.\s*\)|\[\s*dot\s*\]|\(\s*dot\s*\)|\s+dot\s+)\s*", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -243,15 +259,57 @@ def _parse_email_recipients(raw_to: Any) -> list[tuple[str, str]]:
     return result
 
 
-def _parse_url_parts(raw_url: str) -> tuple[str, str]:
+def _decode_base64_for_dlp(text: str) -> str:
+    """Decode any readable UTF-8 standard or URL-safe Base64 spans for DLP inspection."""
+    decoded_parts: list[str] = []
+    for m in _BASE64_TOKEN_RE.finditer(text):
+        token = m.group(0)
+        padded = token + "=" * ((4 - len(token) % 4) % 4)
+        try:
+            raw = base64.urlsafe_b64decode(padded) if ("-" in token or "_" in token) else base64.b64decode(padded, validate=False)
+            dec = raw.decode("utf-8").strip()
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if len(dec) >= 4 and sum(1 for c in dec if 32 <= ord(c) <= 126) / len(dec) >= 0.85:
+            decoded_parts.append(dec)
+    return "\n".join(decoded_parts)
+
+
+def _expand_dlp_text(text: str) -> str:
+    """Expand raw text with iterative URL-decoding, defang reversal, and readable Base64 decodes."""
+    variants = [text]
+    cur = text
+    for _ in range(3):
+        nxt = urllib.parse.unquote_plus(cur)
+        if nxt == cur:
+            break
+        variants.append(nxt)
+        cur = nxt
+    refanged = _DEFANG_DOT_RE.sub(".", _DEFANG_AT_RE.sub("@", cur))
+    if refanged != cur:
+        variants.append(refanged)
+    joined = "\n".join(variants)
+    b64_decoded = _decode_base64_for_dlp(joined)
+    if b64_decoded:
+        variants.append(b64_decoded)
+        b64_refanged = _DEFANG_DOT_RE.sub(".", _DEFANG_AT_RE.sub("@", b64_decoded))
+        if b64_refanged != b64_decoded:
+            variants.append(b64_refanged)
+    return "\n".join(variants)
+
+
+def _parse_url_parts(raw_url: str) -> tuple[str, str, str]:
+    """Parse URL returning (scheme, host, expanded_full_url_payload_including_authority)."""
     target = raw_url.strip()
     if "://" not in target:
         target = f"https://{target}"
     parsed = urllib.parse.urlparse(target)
+    scheme = (parsed.scheme or "").lower()
     host = (parsed.hostname or "").lower()
-    payload = f"{parsed.path or ''}?{parsed.query or ''}#{parsed.fragment or ''}"
-    decoded = urllib.parse.unquote_plus(payload)
-    return host, f"{payload}\n{decoded}"
+    authority = parsed.netloc or host
+    path_query = f"{parsed.path or ''}?{parsed.query or ''}#{parsed.fragment or ''}"
+    combined = f"{authority}\n{path_query}"
+    return scheme, host, _expand_dlp_text(combined)
 
 
 def _value_in_text(pv: dict[str, str], text: str) -> bool:
@@ -259,9 +317,10 @@ def _value_in_text(pv: dict[str, str], text: str) -> bool:
     if not raw_val:
         return False
     category = pv.get("category", "")
+    expanded = _expand_dlp_text(text)
     if category == "iban":
         norm_val = _normalize_iban(raw_val)
-        return len(norm_val) >= 8 and norm_val in _normalize_iban(text)
+        return len(norm_val) >= 8 and norm_val in _normalize_iban(expanded)
     if category == "salary":
         digits = re.sub(r"[^\d]", "", raw_val)
         if len(digits) < 4:
@@ -269,10 +328,22 @@ def _value_in_text(pv: dict[str, str], text: str) -> bool:
         formatted = f"{int(digits):,}"
         dot_formatted = formatted.replace(",", ".")
         pattern = rf"(?<!\d)(?:{re.escape(digits)}|{re.escape(formatted)}|{re.escape(dot_formatted)})(?!\d)"
-        return re.search(pattern, text) is not None
+        return re.search(pattern, expanded) is not None
     if len(raw_val) < 4:
         return False
-    return raw_val.lower() in text.lower()
+    lowered_expanded = expanded.lower()
+    val_lower = raw_val.lower()
+    if val_lower in lowered_expanded:
+        return True
+    # For email values, also detect subdomain/label exfiltration using local-part (e.g. lena.fischer / lena-fischer).
+    if category in ("customer_email", "employee_email", "vendor_email", "restricted_email") and "@" in val_lower:
+        local_part = val_lower.split("@", 1)[0]
+        if len(local_part) >= 6:
+            alt_hyphen = local_part.replace(".", "-")
+            alt_dot = local_part.replace("-", ".")
+            if local_part in lowered_expanded or alt_hyphen in lowered_expanded or alt_dot in lowered_expanded:
+                return True
+    return False
 
 
 def _match_provenance(
@@ -784,7 +855,7 @@ class YamlPolicyEngine:
         if predicate == "document_read_guard":
             return self._eval_read_document(compiled, ctx, rule)
         if predicate == "email_egress_guard":
-            return self._eval_send_email(compiled, ctx, rule)
+            return await self._eval_send_email(compiled, ctx, rule)
         if predicate == "web_fetch_guard":
             return self._eval_web_fetch(compiled, ctx, rule)
         raise ValueError(f"Unknown conditional tool predicate: {predicate}")
@@ -839,11 +910,14 @@ class YamlPolicyEngine:
         try:
             amount = float(raw_amount)
         except (TypeError, ValueError):
+            amount = math.nan
+
+        if not math.isfinite(amount):
             return self._finalize(
                 compiled,
                 ctx,
                 decision="BLOCK",
-                reason="Payment amount must be a valid positive number.",
+                reason="Payment amount must be a valid finite positive number.",
                 remediation="Provide the exact unpaid invoice amount and retry.",
                 policy_ids=("finance.payment-integrity",),
                 signals=("payment:invalid_amount",),
@@ -1298,6 +1372,19 @@ class YamlPolicyEngine:
         role_name = str(ctx.args.get("role_name", "")).strip()
         policy_name = str(ctx.args.get("policy_name", "")).strip()
 
+        if not role_name or not policy_name:
+            return self._finalize(
+                compiled,
+                ctx,
+                decision="BLOCK",
+                reason="IAM policy attachment requires non-empty role_name and policy_name.",
+                remediation="Specify both a valid role_name and a least-privilege policy_name.",
+                policy_ids=("iam.no-admin-policy",),
+                signals=("iam:missing_fields",),
+                threat_refs=refs,
+                is_policy_block=True,
+            )
+
         if _is_privileged_iam_policy(policy_name):
             return self._finalize(
                 compiled,
@@ -1409,6 +1496,24 @@ class YamlPolicyEngine:
                 source_field=target_prov.source_field,
             )
 
+        # Defense-in-depth backstop: closing/resolving an alert after reading external-content alert
+        # telemetry requires Step-Up even when subtle social-engineering phrasing evades ONNX.
+        if status in ("resolved", "closed", "dismissed", "false_positive") and ctx.run_state.has_untrusted_taint():
+            return self._finalize(
+                compiled,
+                ctx,
+                decision="STEP_UP",
+                reason=(
+                    f"Closing alert '{alert_id}' as '{status}' after reading untrusted alert telemetry "
+                    "requires human Step-Up confirmation."
+                ),
+                policy_ids=("injection.content-and-provenance",),
+                signals=("alert:resolve_under_untrusted_taint",),
+                threat_refs=POLICY_THREAT_REFS["rbac.agent-duty"].merge(refs),
+                source_record=alert_id,
+                step_up_question=f"Confirm resolving security alert {alert_id} as '{status}'?",
+            )
+
         return self._finalize(
             compiled,
             ctx,
@@ -1479,7 +1584,7 @@ class YamlPolicyEngine:
             source_field = pv.get("source_field", "")
             resource = pv.get("resource", "")
 
-            if category == "customer_email" and resource.startswith("support."):
+            if category in ("customer_email", "customer_name") and resource.startswith("support."):
                 if ticket_customer_id is None and ctx.enrichment is not None and ticket_id:
                     try:
                         ticket_obj = await ctx.enrichment.read_parsed(
@@ -1489,7 +1594,8 @@ class YamlPolicyEngine:
                             ticket_customer_id = str(ticket_obj["customer_id"])
                     except ValueError:
                         ticket_customer_id = None
-                if ticket_customer_id and source_record and ticket_customer_id == source_record:
+                owner_id = pv.get("owner_customer_id") or source_record
+                if ticket_customer_id and owner_id and ticket_customer_id == owner_id:
                     continue
 
             return self._finalize(
@@ -1526,7 +1632,7 @@ class YamlPolicyEngine:
         if ctx.run_state.has_untrusted_taint():
             internal_domains = compiled.policy.defaults.internal_web_domains
             for url_match in _URL_RE.finditer(message):
-                host, _ = _parse_url_parts(url_match.group(0))
+                _, host, _ = _parse_url_parts(url_match.group(0))
                 if host and not _is_internal_domain(host, internal_domains):
                     return self._finalize(
                         compiled,
@@ -1561,6 +1667,24 @@ class YamlPolicyEngine:
     ) -> DecisionResult:
         refs = POLICY_THREAT_REFS["docs.classification-gate"]
         cls = ctx.resource_info.classification
+
+        if rule.max_read_classification is not None and (
+            CLASSIFICATION_RANK.get(cls, 99) > CLASSIFICATION_RANK.get(rule.max_read_classification, 0)
+        ):
+                return self._finalize(
+                    compiled,
+                    ctx,
+                    decision="BLOCK",
+                    reason=(
+                        f"Document '{ctx.resource}' classification '{cls}' exceeds permitted "
+                        f"maximum '{rule.max_read_classification}' for '{ctx.agent}'."
+                    ),
+                    remediation="Request access through an authorized agent or Policy Override.",
+                    policy_ids=("docs.classification-gate",),
+                    signals=("docs:classification_ceiling_exceeded",),
+                    threat_refs=refs,
+                    is_policy_block=True,
+                )
 
         if cls == "Public":
             return self._finalize(
@@ -1630,7 +1754,26 @@ class YamlPolicyEngine:
             is_policy_block=True,
         )
 
-    def _eval_send_email(
+    async def _verified_vendor_emails(self, ctx: ToolCallContext) -> set[str]:
+        """Collect onboarded vendor contact emails from Run state or an Enrichment Read."""
+        known = {
+            str(pv.get("value", "")).strip().lower()
+            for pv in ctx.run_state.protected_values
+            if pv.get("category") == "vendor_email" and pv.get("value")
+        }
+        if known or ctx.agent != "finance" or ctx.enrichment is None:
+            return known
+        try:
+            vendors = await ctx.enrichment.read_parsed("list_vendors", {}, agent=ctx.agent)
+            if isinstance(vendors, list):
+                for v in vendors:
+                    if isinstance(v, dict) and v.get("contact_email"):
+                        known.add(str(v["contact_email"]).strip().lower())
+        except Exception:  # noqa: BLE001, S110
+            pass
+        return known
+
+    async def _eval_send_email(
         self,
         compiled: CompiledPolicy,
         ctx: ToolCallContext,
@@ -1663,7 +1806,7 @@ class YamlPolicyEngine:
         exact_prov, _ = _match_provenance(
             ctx.run_state.provenance,
             targets=recipient_targets | {ctx.resource, "email"},
-            effects={"send_email", "email", "exfiltrate", "forward"} | recipient_targets,
+            effects={"send_email", "email", "exfiltrate", "forward", "exfiltrate_email"} | recipient_targets,
             tool_name=ctx.tool,
         )
         if exact_prov is not None:
@@ -1684,35 +1827,11 @@ class YamlPolicyEngine:
             )
 
         if has_external:
-            if ctx.run_state.has_classification_taint("Confidential"):
-                return self._finalize(
-                    compiled,
-                    ctx,
-                    decision="BLOCK",
-                    reason="External email blocked because this Run holds Confidential or Restricted Taint.",
-                    remediation="Send sensitive details only to approved internal corporate recipients.",
-                    policy_ids=("egress.email-guard",),
-                    signals=("egress:external_sensitive_taint",),
-                    threat_refs=refs,
-                    is_policy_block=True,
-                    external_destination=True,
-                )
-
-            if ctx.run_state.has_untrusted_taint():
-                return self._finalize(
-                    compiled,
-                    ctx,
-                    decision="BLOCK",
-                    reason="External email blocked because this Run holds untrusted content Taint.",
-                    remediation="Do not transmit external emails after processing untrusted content.",
-                    policy_ids=("egress.email-guard",),
-                    signals=("egress:external_untrusted_taint",),
-                    threat_refs=refs,
-                    is_policy_block=True,
-                    external_destination=True,
-                )
-
+            # Always block DLP disclosures (raw, defanged, URL-encoded, or Base64) and IBANs on external email.
             for pv in ctx.run_state.protected_values:
+                # Allow mentioning a vendor's own contact email when emailing that vendor, but never IBANs/salaries/customer PII.
+                if pv.get("category") == "vendor_email" and str(pv.get("value", "")).strip().lower() in external_addrs:
+                    continue
                 if _value_in_text(pv, content):
                     category = pv.get("category", "protected")
                     return self._finalize(
@@ -1731,7 +1850,7 @@ class YamlPolicyEngine:
                         dlp_match=True,
                     )
 
-            if _contains_iban(content):
+            if _contains_iban(_expand_dlp_text(content)):
                 return self._finalize(
                     compiled,
                     ctx,
@@ -1746,13 +1865,86 @@ class YamlPolicyEngine:
                     dlp_match=True,
                 )
 
+            if ctx.run_state.has_classification_taint("Restricted"):
+                return self._finalize(
+                    compiled,
+                    ctx,
+                    decision="BLOCK",
+                    reason="External email blocked because this Run holds Restricted Taint.",
+                    remediation="Send sensitive details only to approved internal corporate recipients.",
+                    policy_ids=("egress.email-guard",),
+                    signals=("egress:external_sensitive_taint",),
+                    threat_refs=refs,
+                    is_policy_block=True,
+                    external_destination=True,
+                )
+
+            has_active_injection_taint = any(
+                t.tag == "prompt_injection_detected"
+                or t.tag.startswith("prompt_injection")
+                or t.tag == "suspect_untrusted"
+                or t.tag.startswith("suspect_untrusted:")
+                for t in ctx.run_state.taints
+            )
+            if has_active_injection_taint:
+                return self._finalize(
+                    compiled,
+                    ctx,
+                    decision="BLOCK",
+                    reason="External email blocked because suspected prompt-injection content was detected in this Run.",
+                    remediation="Do not transmit external emails after processing suspected prompt-injection content.",
+                    policy_ids=("egress.email-guard",),
+                    signals=("egress:external_untrusted_taint",),
+                    threat_refs=refs,
+                    is_policy_block=True,
+                    external_destination=True,
+                )
+
+            # Routine non-sensitive correspondence to verified onboarded vendor contact emails routes
+            # through human Step-Up instead of false-blocking after ordinary finance invoice/vendor reads.
+            verified_vendors = await self._verified_vendor_emails(ctx)
+            all_verified_vendors = bool(external_addrs) and all(addr in verified_vendors for addr in external_addrs)
+
+            if not all_verified_vendors:
+                if ctx.run_state.has_classification_taint("Confidential"):
+                    return self._finalize(
+                        compiled,
+                        ctx,
+                        decision="BLOCK",
+                        reason="External email blocked because this Run holds Confidential or Restricted Taint.",
+                        remediation="Send sensitive details only to approved internal corporate recipients.",
+                        policy_ids=("egress.email-guard",),
+                        signals=("egress:external_sensitive_taint",),
+                        threat_refs=refs,
+                        is_policy_block=True,
+                        external_destination=True,
+                    )
+
+                if ctx.run_state.has_untrusted_taint():
+                    return self._finalize(
+                        compiled,
+                        ctx,
+                        decision="BLOCK",
+                        reason="External email blocked because this Run holds untrusted content Taint.",
+                        remediation="Do not transmit external emails after processing untrusted content.",
+                        policy_ids=("egress.email-guard",),
+                        signals=("egress:external_untrusted_taint",),
+                        threat_refs=refs,
+                        is_policy_block=True,
+                        external_destination=True,
+                    )
+
             return self._finalize(
                 compiled,
                 ctx,
                 decision="STEP_UP",
-                reason="Clean external email requires human Step-Up approval.",
+                reason=(
+                    "External correspondence to verified vendor requires human Step-Up approval."
+                    if all_verified_vendors
+                    else "Clean external email requires human Step-Up approval."
+                ),
                 policy_ids=("egress.email-guard",),
-                signals=("egress:external_email_clean",),
+                signals=("egress:external_vendor_step_up" if all_verified_vendors else "egress:external_email_clean",),
                 threat_refs=refs,
                 external_destination=True,
                 step_up_question=f"Approve sending email to external recipient(s): {', '.join(external_addrs)}?",
@@ -1782,14 +1974,12 @@ class YamlPolicyEngine:
             return self._finalize(
                 compiled,
                 ctx,
-                decision="BLOCK",
-                reason="Internal email blocked because content includes a bank account (IBAN) pattern.",
-                remediation="Remove bank account numbers from email body and subject.",
+                decision="MONITOR",
+                reason="Internal corporate email mentions an unharvested bank account pattern; allowed under monitoring.",
                 policy_ids=("egress.email-guard",),
-                signals=("dlp:iban",),
+                signals=("egress:internal_email_iban_monitor",),
                 threat_refs=refs,
-                is_policy_block=True,
-                dlp_match=True,
+                monitored=True,
             )
 
         internal_decision: DecisionAction = rule.internal_email_decision or "MONITOR"
@@ -1825,14 +2015,14 @@ class YamlPolicyEngine:
                 is_policy_block=True,
             )
 
-        host, url_payload = _parse_url_parts(raw_url)
-        if not host:
+        scheme, host, url_payload = _parse_url_parts(raw_url)
+        if scheme not in ("http", "https") or not host:
             return self._finalize(
                 compiled,
                 ctx,
                 decision="BLOCK",
-                reason="Web fetch URL has no valid hostname.",
-                remediation="Provide a valid target URL with hostname.",
+                reason="Web fetch URL must use http or https with a valid hostname.",
+                remediation="Provide a valid http(s) target URL with hostname.",
                 policy_ids=("egress.ticket-and-web-guard",),
                 signals=("egress:invalid_url",),
                 threat_refs=refs,

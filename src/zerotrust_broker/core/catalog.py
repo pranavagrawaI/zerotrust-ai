@@ -36,20 +36,21 @@ class CatalogLoader:
 
     def _load(self, name: str) -> dict[str, Any]:
         path = self.catalog_dir / f"{name}.yaml"
-        stat = path.stat()
-        key = (stat.st_mtime_ns, stat.st_size)
         cached = self._cache.get(path)
-        if cached is not None and cached[0] == key:
-            return cached[1]
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if raw is None:
-            data: dict[str, Any] = {}
-        elif isinstance(raw, dict):
-            data = raw
-        else:
-            raise ValueError(f"Catalogue file {path} must parse to a YAML mapping")
-        self._cache[path] = (key, data)
-        return data
+        try:
+            stat = path.stat()
+            key = (stat.st_mtime_ns, stat.st_size)
+            if cached is not None and cached[0] == key:
+                return cached[1]
+            raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict) or (name in ("agents", "tools") and not raw):
+                raise ValueError(f"Catalogue file {path} must parse to a non-empty YAML mapping")
+            self._cache[path] = (key, raw)
+            return raw
+        except (OSError, yaml.YAMLError, ValueError):
+            if cached is not None:
+                return cached[1]
+            raise
 
     def agents(self) -> dict[str, Any]:
         return self._load("agents")

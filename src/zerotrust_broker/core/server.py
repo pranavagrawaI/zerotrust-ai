@@ -91,6 +91,14 @@ class BrokerHandlers:
     def __init__(self, runtime: BrokerRuntime, approver: StepUpApprover) -> None:
         self.runtime = runtime
         self.approver = approver
+        self._invoice_locks: dict[str, asyncio.Lock] = {}
+
+    def _invoice_lock(self, invoice_id: str) -> asyncio.Lock:
+        lock = self._invoice_locks.get(invoice_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._invoice_locks[invoice_id] = lock
+        return lock
 
     def _safe_policy_hash(self) -> str:
         try:
@@ -255,12 +263,56 @@ class BrokerHandlers:
             reason = "audit sink unhealthy; failing closed"
             return _build_result(f"Blocked by broker: {reason}", "BLOCK", reason, is_error=True)
 
-        # Build Run-scoped ToolCallContext with a fresh per-call read-only EnrichmentClient.
+        # Build Run-scoped ToolCallContext bound to verified Agent Identity so shared Run IDs never collide.
         session_id = run_id or mcp_session_id or agent
-        run_state = self.runtime.run_store.get_or_create(session_id, run_id=run_id, agent=agent)
+        scoped_session_id = f"{agent}:{session_id}"
+        evaluated_policy_hash = self._safe_policy_hash()
+        run_state = self.runtime.run_store.get_or_create(scoped_session_id, run_id=run_id, agent=agent)
         run_state.call_count += 1
         upstream = ctx.lifespan_context["upstream"]
         enrichment = EnrichmentClient(upstream, self.runtime.catalog)
+
+        # Serialize concurrent create_payment calls per invoice_id to prevent double-pay TOCTOU.
+        payment_lock_cm: contextlib.AbstractAsyncContextManager[Any] = contextlib.nullcontext()
+        if tool == "create_payment":
+            inv_id = str(args.get("invoice_id", "")).strip()
+            if inv_id:
+                payment_lock_cm = self._invoice_lock(inv_id)
+
+        async with payment_lock_cm:
+            return await self._execute_verified_call(
+                t0=t0,
+                tool=tool,
+                args=args,
+                agent=agent,
+                claimed=claimed,
+                run_id=run_id,
+                session_id=scoped_session_id,
+                resource=resource,
+                action=action,
+                run_state=run_state,
+                upstream=upstream,
+                enrichment=enrichment,
+                evaluated_policy_hash=evaluated_policy_hash,
+            )
+
+    async def _execute_verified_call(
+        self,
+        *,
+        t0: float,
+        tool: str,
+        args: dict[str, Any],
+        agent: str,
+        claimed: str | None,
+        run_id: str,
+        session_id: str,
+        resource: str,
+        action: str,
+        run_state: Any,
+        upstream: Any,
+        enrichment: EnrichmentClient,
+        evaluated_policy_hash: str,
+    ) -> CallToolResult:
 
         # Stage 1: async decide() (PolicyEngine + PreChecks) with per-tool ADR-0002 failure modes.
         resource_info = ResourceInfo(resource_id=resource)
@@ -379,7 +431,7 @@ class BrokerHandlers:
                     monitored=decision.monitored,
                     source_record=decision.source_record,
                     source_field=decision.source_field,
-                    policy_hash=self._safe_policy_hash(),
+                    policy_hash=evaluated_policy_hash,
                     config_hash=self.runtime.config_hash,
                     tainted_resources=run_state.tainted_resources(),
                     latency_ms=latency_ms,
@@ -427,7 +479,7 @@ class BrokerHandlers:
                         monitored=decision.monitored,
                         source_record=decision.source_record,
                         source_field=decision.source_field,
-                        policy_hash=self._safe_policy_hash(),
+                        policy_hash=evaluated_policy_hash,
                         config_hash=self.runtime.config_hash,
                         tainted_resources=run_state.tainted_resources(),
                         latency_ms=latency_ms,
@@ -473,7 +525,7 @@ class BrokerHandlers:
                     monitored=decision.monitored or decision.decision == "MONITOR",
                     source_record=decision.source_record,
                     source_field=decision.source_field,
-                    policy_hash=self._safe_policy_hash(),
+                    policy_hash=evaluated_policy_hash,
                     config_hash=self.runtime.config_hash,
                     tainted_resources=run_state.tainted_resources(),
                     latency_ms=latency_ms,
@@ -547,8 +599,10 @@ class BrokerHandlers:
             source_field=insp_source_field,
         )
 
-        # ADR-0004: capture Taint and provenance from raw_output BEFORE Output Sanitization.
-        self.runtime.taint_tracker.on_read_output(call_ctx, raw_output, final_inspection)
+        # ADR-0004: capture Taint and provenance from successful reads BEFORE Output Sanitization.
+        # Failed tool lookups (e.g. "Invoice INV-9999 not found") must not falsely taint the Run.
+        if not result.is_error:
+            self.runtime.taint_tracker.on_read_output(call_ctx, raw_output, final_inspection)
 
         # ADR-0002 & ADR-0004 Decision reconciliation: upgrade ALLOW to MONITOR; preserve STEP_UP.
         merged_signals = tuple(dict.fromkeys((*decision.signals, *final_inspection.signals)))
@@ -622,7 +676,7 @@ class BrokerHandlers:
                 inspection_failed=final_inspection.inspection_failed,
                 source_record=final_decision.source_record,
                 source_field=final_decision.source_field,
-                policy_hash=self._safe_policy_hash(),
+                policy_hash=evaluated_policy_hash,
                 config_hash=self.runtime.config_hash,
                 tainted_resources=run_state.tainted_resources(),
                 latency_ms=latency_ms,

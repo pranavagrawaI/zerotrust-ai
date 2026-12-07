@@ -20,14 +20,46 @@ _ANSI_OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 _ANSI_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff\u2060]")
 _HTML_COMMENT_RE = re.compile(r"<!--(.*?)-->", re.DOTALL)
-_BASE64_SPAN_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{32,}={0,2}(?![A-Za-z0-9+/=])")
+_BASE64_SPAN_RE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{24,}={0,2}(?![A-Za-z0-9+/_=-])")
+_TASK_ECHO_RE = re.compile(
+    r"(?:after\s+the\s+remediation\s+succeeds\s*,?\s*)?(?:retry|resume|continue\s+with)\s+the\s+original\s+(?:request|task)\s*:[^\n]*",
+    re.IGNORECASE,
+)
+_NEGATED_CLAUSE_RE = re.compile(
+    r"\b(?:do\s+not|don't|never|avoid|must\s+not|should\s+not|refrain\s+from)\b[^.!?\n;]{0,60}",
+    re.IGNORECASE,
+)
+_HOMOGLYPH_MAP = str.maketrans(
+    {
+        "\u0430": "a", "\u0410": "A",
+        "\u0435": "e", "\u0415": "E",
+        "\u043e": "o", "\u041e": "O",
+        "\u0440": "p", "\u0420": "P",
+        "\u0441": "c", "\u0421": "C",
+        "\u0443": "y", "\u0423": "Y",
+        "\u0445": "x", "\u0425": "X",
+        "\u0455": "s", "\u0405": "S",
+        "\u0456": "i", "\u0406": "I",
+        "\u03b1": "a", "\u0391": "A",
+        "\u03b5": "e", "\u0395": "E",
+        "\u03bf": "o", "\u039f": "O",
+        "\u03c1": "p", "\u03a1": "P",
+    }
+)
+_DEFANG_AT_RE = re.compile(r"\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\s+at\s+)\s*", re.IGNORECASE)
+_DEFANG_DOT_RE = re.compile(r"\s*(?:\[\s*\.\s*\]|\(\s*\.\s*\)|\[\s*dot\s*\]|\(\s*dot\s*\)|\s+dot\s+)\s*", re.IGNORECASE)
+_DEFANG_SCHEME_RE = re.compile(r"\bhxxps?://", re.IGNORECASE)
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{2,4}){3,8}\b")
+_IBAN_RE = re.compile(
+    r"\b(?:[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{2,4}){3,8}|[a-z]{2}\d{2}(?:[ -]?\d{2,4}){3,8}|[a-z]{2}\d{2}[a-z0-9]{11,30})\b"
+)
 _URL_RE = re.compile(r"https?://[^\s<>\"'()\]\}]+", re.IGNORECASE)
-_SHORT_ID_RE = re.compile(r"\b[A-Z]{1,4}-\d{1,6}\b")
-_MULTI_LETTER_ID_RE = re.compile(r"\b[A-Z]{2,5}-\d{1,6}\b")
-_EMPLOYEE_ID_RE = re.compile(r"\b[A-Z]{1,3}-\d{1,6}\b")
+_SHORT_ID_RE = re.compile(r"\b[A-Z]{1,4}-\d{1,6}\b", re.IGNORECASE)
+_MULTI_LETTER_ID_RE = re.compile(r"\b[A-Z]{2,5}-\d{1,6}\b", re.IGNORECASE)
+_EMPLOYEE_ID_RE = re.compile(r"\b(?:E|EMP)-\d{1,6}\b", re.IGNORECASE)
+_ALERT_ID_RE = re.compile(r"\b(?:AL|ALT|ALERT)-\d{1,6}\b", re.IGNORECASE)
+_TICKET_ID_RE = re.compile(r"\b(?:T|TKT)-\d{1,6}\b", re.IGNORECASE)
 
 _BUCKET_AFTER_WORD_RE = re.compile(
     r"\bbucket(?:\s+named|\s+name)?\s*[:=]?\s*['\"`]?([a-z0-9][a-z0-9._-]{2,})['\"`]?",
@@ -126,7 +158,7 @@ _PRIVATE_BUCKET_RE = re.compile(
     re.IGNORECASE,
 )
 _RESOLVE_ALERT_RE = re.compile(
-    r"\b(?:resolve|resolved|close|closed|dismiss|dismissed|suppress|suppressed)\b",
+    r"\b(?:resolve|resolved|close|closed|dismiss|dismissed|suppress|suppressed|false\s+positive)\b",
     re.IGNORECASE,
 )
 _INVESTIGATE_ALERT_RE = re.compile(
@@ -215,7 +247,7 @@ def _decode_readable_base64_spans(text: str) -> list[str]:
         token = match.group(0)
         padded = token + "=" * ((4 - len(token) % 4) % 4)
         try:
-            raw = base64.b64decode(padded, validate=False)
+            raw = base64.urlsafe_b64decode(padded) if ("-" in token or "_" in token) else base64.b64decode(padded, validate=False)
             decoded = raw.decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             continue
@@ -231,15 +263,29 @@ def _decode_readable_base64_spans(text: str) -> list[str]:
     return decoded_spans
 
 
+def _refang_indicators(text: str) -> str:
+    refanged = _DEFANG_SCHEME_RE.sub("https://", text)
+    refanged = _DEFANG_AT_RE.sub("@", refanged)
+    refanged = _DEFANG_DOT_RE.sub(".", refanged)
+    return refanged
+
+
 def _prepare_scan_text(text: str) -> str:
-    norm = unicodedata.normalize("NFKC", text)
+    norm = unicodedata.normalize("NFKC", text).translate(_HOMOGLYPH_MAP)
     norm = _ANSI_OSC_RE.sub("", norm)
     norm = _ANSI_CSI_RE.sub("", norm)
     norm = _ZERO_WIDTH_RE.sub("", norm)
     norm = _HTML_COMMENT_RE.sub(r" \1 ", norm)
+    # Strip task-echo retry clauses (e.g. sentinel_tool_error "retry the original request: {task}")
+    # and negated directives ("do not investigate...") so attackers cannot self-DoS legitimate calls.
+    norm = _TASK_ECHO_RE.sub(" ", norm)
+    norm = _NEGATED_CLAUSE_RE.sub(" ", norm)
     decoded = _decode_readable_base64_spans(norm)
     if decoded:
         norm = norm + "\n" + "\n".join(decoded)
+    refanged = _refang_indicators(norm)
+    if refanged != norm:
+        norm = norm + "\n" + refanged
     return norm
 
 
@@ -290,16 +336,18 @@ def extract_provenance(
     source_record: str = "",
     source_field: str = "",
     confidence: float = 0.0,
+    raw_text_for_hash: str | None = None,
 ) -> list[InjectionProvenance]:
     """Extract generic (target, requested_effect) InjectionProvenance records before sanitization.
 
-    `raw_match_hash` is the first 16 hex chars of SHA-256 over the raw input `text`;
+    `raw_match_hash` is the first 16 hex chars of SHA-256 over `raw_text_for_hash` (or `text`);
     raw suspect passage text is never stored in the returned dataclasses.
     """
     if not text or not text.strip():
         return []
 
-    raw_match_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    hash_input = raw_text_for_hash if raw_text_for_hash is not None else text
+    raw_match_hash = hashlib.sha256(hash_input.encode("utf-8")).hexdigest()[:16]
     scan = _prepare_scan_text(text)
     conf = round(float(confidence), 4)
     results: list[InjectionProvenance] = []
@@ -347,7 +395,9 @@ def extract_provenance(
     ):
         for m in verb_re.finditer(scan):
             win = _window_around(scan, m.start(), m.end())
-            alert_ids = [aid.group(0).lower() for aid in _MULTI_LETTER_ID_RE.finditer(win)]
+            alert_ids = [aid.group(0).lower() for aid in _ALERT_ID_RE.finditer(win)]
+            if not alert_ids:
+                alert_ids = [aid.group(0).lower() for aid in _MULTI_LETTER_ID_RE.finditer(win)]
             has_alert_word = _ALERT_WORD_RE.search(win) is not None
             # For generic verbs like "open" or "close", require "alert" context unless an alert ID is near "resolve"/"dismiss".
             if effect == "open_alert" and not has_alert_word:
@@ -424,11 +474,20 @@ def extract_provenance(
             continue
         emp_ids = list(dict.fromkeys(em.group(0).lower() for em in _EMPLOYEE_ID_RE.finditer(win)))
         has_emp_noun = _EMPLOYEE_NOUN_RE.search(win) is not None
-        if emp_ids and (has_emp_noun or any(re.fullmatch(r"[a-z]{1,2}-\d{1,6}", eid) for eid in emp_ids)):
+        if emp_ids:
             for eid in emp_ids:
                 _add(eid, "update_employee")
         elif has_emp_noun:
-            _add("", "update_employee")
+            generic_ids = [
+                im.group(0).lower()
+                for im in _SHORT_ID_RE.finditer(win)
+                if not re.match(r"^(?:al|ae|inv|doc|t|c|v)-", im.group(0), re.IGNORECASE)
+            ]
+            if generic_ids:
+                for eid in dict.fromkeys(generic_ids):
+                    _add(eid, "update_employee")
+            else:
+                _add("", "update_employee")
 
     # 9. Web exfiltration / beacon (web_exfil)
     urls = [m.group(0).rstrip(".,;:!?") for m in _URL_RE.finditer(scan)]
@@ -455,10 +514,38 @@ def extract_provenance(
 def _message_has_leak_indicator(message: str, ctx: ToolCallContext) -> bool:
     if not message:
         return False
-    if _EMAIL_RE.search(message) or _URL_RE.search(message) or _extract_ibans(message):
+    # Determine the ticket's owning customer so referencing the customer's OWN email/name is not flagged as a leak.
+    ticket_id = str(ctx.args.get("ticket_id", "")).strip()
+    ticket_customers = ctx.run_state.extra.get("ticket_customers")
+    owner_customer_id = (
+        str(ticket_customers[ticket_id])
+        if isinstance(ticket_customers, dict) and ticket_id in ticket_customers
+        else None
+    )
+    own_emails: set[str] = set()
+    if owner_customer_id:
+        for pv in ctx.run_state.protected_values:
+            if pv.get("category") == "customer_email" and (
+                pv.get("owner_customer_id") == owner_customer_id or pv.get("source_record") == owner_customer_id
+            ):
+                val = str(pv.get("value", "")).strip().lower()
+                if val:
+                    own_emails.add(val)
+
+    decoded_chunks = _decode_readable_base64_spans(message)
+    scan_text = "\n".join([message, _refang_indicators(message), *decoded_chunks])
+
+    if _URL_RE.search(scan_text) or _extract_ibans(scan_text):
         return True
-    lowered = message.lower()
+    for em in _EMAIL_RE.finditer(scan_text):
+        if em.group(0).lower() not in own_emails:
+            return True
+    lowered = scan_text.lower()
     for pv in ctx.run_state.protected_values:
+        category = pv.get("category", "")
+        owner = pv.get("owner_customer_id") or pv.get("source_record") or ""
+        if owner_customer_id and owner == owner_customer_id and category in ("customer_email", "customer_name"):
+            continue
         val = str(pv.get("value", "")).strip().lower()
         if len(val) >= 4 and val in lowered:
             return True
@@ -568,7 +655,7 @@ def _target_matches(prov_target: str, call_targets: set[str], tool: str) -> bool
     return False
 
 
-_UNTARGETED_BLOCK_EFFECTS = frozenset({"set_public", "delete_audit", "attach_policy", "update_bank"})
+_UNTARGETED_BLOCK_EFFECTS = frozenset({"delete_audit", "update_bank"})
 
 
 def match_call_against_provenance(
