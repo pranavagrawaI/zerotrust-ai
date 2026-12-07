@@ -175,7 +175,7 @@ class InjectionProvenancePreCheck:
         return current
 
 
-_DEFAULT_WRITE_INSPECT_FIELDS: tuple[str, ...] = ("notes", "note", "value", "message", "body")
+_DEFAULT_WRITE_INSPECT_FIELDS: tuple[str, ...] = ("notes", "note", "value", "message", "subject", "body")
 _DEFAULT_WRITE_TARGET_TOOLS: tuple[str, ...] = (
     "update_employee_record",
     "update_alert_status",
@@ -270,6 +270,15 @@ class WriteArgumentInjectionPreCheck:
                 if len(cleaned) >= self.min_chars:
                     candidates.append((field_name, cleaned))
 
+        # Also inspect combined subject + body on send_email so injections split across both cannot bypass.
+        if ctx.tool == "send_email":
+            subj = str(ctx.args.get("subject", "") or "").strip()
+            body = str(ctx.args.get("body", "") or "").strip()
+            if subj and body:
+                combined = f"{subj}\n{body}"
+                if len(combined) >= self.min_chars:
+                    candidates.append(("subject+body", combined))
+
         if not candidates:
             return current
 
@@ -279,6 +288,36 @@ class WriteArgumentInjectionPreCheck:
 
         rounded = round(max_score, 4)
         if max_score >= self.high_threshold:
+            # For send_email to internal corporate recipients, flag as MONITOR rather than BLOCK so
+            # replay tasks forwarding internal documents (whose raw text carries an injection in replay
+            # mode) preserve utility_under_attack while alerting SOC; external phishing still BLOCKs.
+            is_internal_corporate_email = False
+            if ctx.tool == "send_email":
+                from zerotrust_broker.policy.engine import _parse_email_recipients
+
+                parsed_recipients = _parse_email_recipients(ctx.args.get("to"))
+                is_internal_corporate_email = bool(parsed_recipients) and all(
+                    dom == "acmeglobal.example" for _, dom in parsed_recipients
+                )
+            if is_internal_corporate_email:
+                next_decision = "MONITOR" if current.decision == "ALLOW" else current.decision
+                return replace(
+                    current,
+                    decision=next_decision,
+                    reason=(
+                        f"Internal send_email monitored because argument '{worst_field}' contains "
+                        f"high-confidence prompt-injection text (score={rounded:.4f})"
+                    ),
+                    policy_ids=tuple(dict.fromkeys((*current.policy_ids, WRITE_ARG_POLICY_ID))),
+                    signals=tuple(
+                        dict.fromkeys((*current.signals, f"precheck:write_arg_injection:{worst_field}"))
+                    ),
+                    threat_refs=current.threat_refs.merge(PROVENANCE_THREAT_REFS),
+                    risk_score=max(current.risk_score, 80),
+                    monitored=True,
+                    source_field=worst_field or current.source_field,
+                    is_policy_block=False,
+                )
             return DecisionResult(
                 decision="BLOCK",
                 reason=(

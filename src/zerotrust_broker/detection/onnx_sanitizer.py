@@ -710,6 +710,27 @@ class OnnxPromptInjectionInspector:
             cut_idx = best_clean
 
         if cut_idx is None or cut_idx == 0:
+            # When sentence 0 is flagged (e.g. a WAF alert quoting an attack payload), preserve
+            # benign trailing factual sentences (such as "Source IP 203.0.113.5.") ONLY if they
+            # score clean, carry zero actionable provenance directives, and pass residual check.
+            if cut_idx == 0 and 2 <= len(parts) <= 8:
+                kept_suffix: list[str] = []
+                redacted_head: list[str] = [parts[0]]
+                for tail_sent in parts[1:]:
+                    tail_score, _, tail_skipped = self._score_text_windowed(tail_sent, budget=san_budget)
+                    if tail_skipped:
+                        return REDACTED_MARKER, [raw_text]
+                    if tail_score >= self.low_threshold or extract_provenance(
+                        tail_sent, source_tool="", source_resource="", confidence=0.9
+                    ):
+                        redacted_head.append(tail_sent)
+                    else:
+                        kept_suffix.append(tail_sent)
+                if kept_suffix:
+                    suffix_text = " ".join(kept_suffix)
+                    res_score, _, res_skipped = self._score_text_windowed(suffix_text, budget=san_budget)
+                    if not res_skipped and res_score < self.low_threshold:
+                        return f"{REDACTED_MARKER} {suffix_text}", redacted_head
             return REDACTED_MARKER, [raw_text]
 
         kept_prefix = " ".join(parts[:cut_idx])

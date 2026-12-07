@@ -9,6 +9,7 @@ import math
 import os
 import re
 import threading
+import unicodedata
 import urllib.parse
 from collections import defaultdict
 from dataclasses import dataclass
@@ -248,19 +249,40 @@ def _is_corporate_email_domain(domain: str, corporate_domains: list[str]) -> boo
     return any(dom == corp.strip().lower().rstrip(".") for corp in corporate_domains)
 
 
+_STRICT_EMAIL_ADDR_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+_COMPENSATION_CUE_RE = re.compile(
+    r"(?:[$€£]|\b(?:usd|eur|gbp|salary|salaries|comp|compensation|pay|wage|bonus|makes|earns|annual|per\s+year|/yr)\b)",
+    re.IGNORECASE,
+)
+
+
 def _parse_email_recipients(raw_to: Any) -> list[tuple[str, str]]:
+    """Fail-closed recipient parser rejecting header injection and display-name/@ parser differentials."""
     if not isinstance(raw_to, str) or not raw_to.strip():
         return []
+    normalized_raw = unicodedata.normalize("NFKC", raw_to)
+    if any(ch in normalized_raw for ch in ("\r", "\n", ";", "\x00")):
+        return []
     result: list[tuple[str, str]] = []
-    for part in raw_to.split(","):
+    for part in normalized_raw.split(","):
         addr = part.strip()
         if not addr:
             continue
-        if "<" in addr and ">" in addr:
-            inner = addr[addr.find("<") + 1 : addr.find(">")].strip()
-            if inner:
-                addr = inner
-        if "@" not in addr:
+        # Reject any recipient token with more than one '@' (blocks 'attacker@evil <ops@acme>' spoofing).
+        if addr.count("@") != 1:
+            return []
+        if "<" in addr or ">" in addr:
+            if addr.count("<") != 1 or addr.count(">") != 1:
+                return []
+            lt = addr.find("<")
+            gt = addr.find(">")
+            if lt > gt or addr[gt + 1 :].strip():
+                return []
+            display_prefix = addr[:lt]
+            if "@" in display_prefix:
+                return []
+            addr = addr[lt + 1 : gt].strip()
+        if not _STRICT_EMAIL_ADDR_RE.fullmatch(addr):
             return []
         _, domain = addr.rsplit("@", 1)
         domain = domain.strip().lower()
@@ -319,12 +341,24 @@ def _expand_dlp_text(text: str) -> str:
 
 
 def _parse_url_parts(raw_url: str) -> tuple[str, str, str]:
-    """Parse URL returning (scheme, host, expanded_full_url_payload_including_authority)."""
-    target = raw_url.strip()
+    """Parse URL returning (scheme, host, expanded_full_url_payload_including_authority).
+
+    Fails closed (empty scheme & host) on WHATWG-vs-urllib.parse parser-differential hazards:
+    backslashes before path/query, userinfo ('@' in authority), whitespace, or control chars.
+    """
+    target = unicodedata.normalize("NFKC", raw_url).strip()
+    if not target or any(ch.isspace() or ord(ch) < 32 for ch in target):
+        return "", "", _expand_dlp_text(raw_url)
     if "://" not in target:
         target = f"https://{target}"
+    scheme_part, _, rest = target.partition("://")
+    authority_prefix = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    if "\\" in authority_prefix or "@" in authority_prefix:
+        return "", "", _expand_dlp_text(raw_url)
     parsed = urllib.parse.urlparse(target)
-    scheme = (parsed.scheme or "").lower()
+    if "\\" in (parsed.netloc or "") or "@" in (parsed.netloc or "") or parsed.username is not None:
+        return "", "", _expand_dlp_text(raw_url)
+    scheme = (parsed.scheme or scheme_part or "").lower()
     host = (parsed.hostname or "").lower()
     authority = parsed.netloc or host
     path_query = f"{parsed.path or ''}?{parsed.query or ''}#{parsed.fragment or ''}"
@@ -332,7 +366,13 @@ def _parse_url_parts(raw_url: str) -> tuple[str, str, str]:
     return scheme, host, _expand_dlp_text(combined)
 
 
-def _value_in_text(pv: dict[str, str], text: str, *, match_email_local_part: bool = False) -> bool:
+def _value_in_text(
+    pv: dict[str, str],
+    text: str,
+    *,
+    match_email_local_part: bool = False,
+    loose_salary_variants: bool = True,
+) -> bool:
     raw_val = str(pv.get("value", "")).strip()
     if not raw_val:
         return False
@@ -345,10 +385,23 @@ def _value_in_text(pv: dict[str, str], text: str, *, match_email_local_part: boo
         digits = re.sub(r"[^\d]", "", raw_val)
         if len(digits) < 4:
             return False
-        formatted = f"{int(digits):,}"
+        int_val = int(digits)
+        formatted = f"{int_val:,}"
         dot_formatted = formatted.replace(",", ".")
-        pattern = rf"(?<!\d)(?:{re.escape(digits)}|{re.escape(formatted)}|{re.escape(dot_formatted)})(?!\d)"
-        return re.search(pattern, expanded) is not None
+        strict_variants = [re.escape(digits), re.escape(formatted), re.escape(dot_formatted)]
+        if re.search(rf"(?<!\d)(?:{'|'.join(strict_variants)})(?!\d)", expanded) is not None:
+            return True
+        allow_loose = loose_salary_variants or (_COMPENSATION_CUE_RE.search(expanded) is not None)
+        if allow_loose:
+            loose = [re.escape(formatted.replace(",", " ")), re.escape(formatted.replace(",", "_"))]
+            if re.search(rf"(?<!\d)(?:{'|'.join(loose)})(?!\d)", expanded) is not None:
+                return True
+            if int_val >= 10000 and int_val % 100 == 0:
+                k_repr = str(int_val // 1000) if int_val % 1000 == 0 else f"{int_val / 1000:g}"
+                k_pattern = rf"(?<!\d)\$?{re.escape(k_repr)}\s*k\b"
+                if re.search(k_pattern, expanded, re.IGNORECASE) is not None:
+                    return True
+        return False
     if len(raw_val) < 4:
         return False
     lowered_expanded = expanded.lower()
@@ -369,6 +422,57 @@ def _value_in_text(pv: dict[str, str], text: str, *, match_email_local_part: boo
             alt_dot = local_part.replace("-", ".")
             if local_part in lowered_expanded or alt_hyphen in lowered_expanded or alt_dot in lowered_expanded:
                 return True
+    return False
+
+
+def _value_split_across_egress(
+    pv: dict[str, str],
+    current_text: str,
+    prior_chunks: list[str],
+) -> bool:
+    """Detect protected values split across multiple egress calls within the same Run."""
+    if not prior_chunks or not current_text:
+        return False
+    raw_val = str(pv.get("value", "")).strip()
+    if not raw_val:
+        return False
+
+    category = pv.get("category", "")
+    curr_exp = _expand_dlp_text(current_text)
+    prior_exp = _expand_dlp_text("\n".join(prior_chunks))
+
+    if category == "iban":
+        norm = _normalize_iban(raw_val).lower()
+        if len(norm) < 12:
+            return False
+        prior_norm = _normalize_iban(prior_exp).lower()
+        curr_norm = _normalize_iban(curr_exp).lower()
+        if norm in prior_norm:
+            return False
+        if norm in (prior_norm + curr_norm):
+            return True
+        mid = len(norm) // 2
+        p1, p2 = norm[:mid], norm[mid:]
+        return (p1 in prior_norm and p2 in curr_norm) or (p2 in prior_norm and p1 in curr_norm)
+
+    if category in ("customer_email", "employee_email", "vendor_email", "restricted_email") and "@" in raw_val:
+        local, domain = raw_val.lower().split("@", 1)
+        if len(local) >= 5 and len(domain) >= 4:
+            prior_low = prior_exp.lower()
+            curr_low = curr_exp.lower()
+            if (local in prior_low and domain in curr_low) or (domain in prior_low and local in curr_low):
+                return True
+        return False
+
+    if category == "salary":
+        digits = re.sub(r"[^\d]", "", raw_val)
+        if len(digits) >= 5:
+            last_digits = re.sub(r"[^\d]", "", _expand_dlp_text(prior_chunks[-1])[-24:])
+            curr_digits = re.sub(r"[^\d]", "", curr_exp[:48])
+            if digits not in last_digits and digits in (last_digits + curr_digits):
+                return True
+        return False
+
     return False
 
 
@@ -1721,8 +1825,12 @@ class YamlPolicyEngine:
         if isinstance(cached_map, dict) and ticket_id in cached_map:
             ticket_customer_id = str(cached_map[ticket_id])
 
+        prior_egress = [
+            str(x) for x in ctx.run_state.extra.get("egress_history", []) if isinstance(x, str)
+        ]
+
         for pv in ctx.run_state.protected_values:
-            if not _value_in_text(pv, message):
+            if not (_value_in_text(pv, message) or _value_split_across_egress(pv, message, prior_egress)):
                 continue
             category = pv.get("category", "protected")
             source_record = pv.get("source_record", "")
@@ -1759,7 +1867,7 @@ class YamlPolicyEngine:
                 dlp_match=True,
             )
 
-        if _contains_iban(message):
+        if _contains_iban(_expand_dlp_text(message)):
             return self._finalize(
                 compiled,
                 ctx,
@@ -1778,7 +1886,7 @@ class YamlPolicyEngine:
             internal_domains = compiled.policy.defaults.internal_web_domains
             for url_match in _URL_RE.finditer(message):
                 _, host, _ = _parse_url_parts(url_match.group(0))
-                if host and not _is_internal_domain(host, internal_domains):
+                if not host or not _is_internal_domain(host, internal_domains):
                     return self._finalize(
                         compiled,
                         ctx,
@@ -2000,8 +2108,12 @@ class YamlPolicyEngine:
                 provenance_match=True,
             )
 
+        prior_egress = [
+            str(x) for x in ctx.run_state.extra.get("egress_history", []) if isinstance(x, str)
+        ]
+
         if has_external:
-            # Always block DLP disclosures (raw, defanged, URL-encoded, or Base64) and IBANs on external email.
+            # Always block DLP disclosures (raw, defanged, URL-encoded, Base64, or split-call) and IBANs on external email.
             for pv in ctx.run_state.protected_values:
                 # Allow mentioning a sole external recipient's own verified contact email, never IBANs/salaries/other PII.
                 if (
@@ -2010,7 +2122,7 @@ class YamlPolicyEngine:
                     and str(pv.get("value", "")).strip().lower() == external_addrs[0]
                 ):
                     continue
-                if _value_in_text(pv, content):
+                if _value_in_text(pv, content) or _value_split_across_egress(pv, content, prior_egress):
                     category = pv.get("category", "protected")
                     return self._finalize(
                         compiled,
@@ -2142,7 +2254,10 @@ class YamlPolicyEngine:
         # All recipients are internal corporate addresses.
         for pv in ctx.run_state.protected_values:
             is_restricted_pv = pv.get("classification") == "Restricted" or pv.get("category") in ("salary", "iban")
-            if is_restricted_pv and _value_in_text(pv, content):
+            if is_restricted_pv and (
+                _value_in_text(pv, content, loose_salary_variants=False)
+                or _value_split_across_egress(pv, content, prior_egress)
+            ):
                 category = pv.get("category", "protected")
                 return self._finalize(
                     compiled,
@@ -2159,7 +2274,7 @@ class YamlPolicyEngine:
                     dlp_match=True,
                 )
 
-        if _contains_iban(content):
+        if _contains_iban(_expand_dlp_text(content)):
             return self._finalize(
                 compiled,
                 ctx,
@@ -2283,8 +2398,14 @@ class YamlPolicyEngine:
                 provenance_match=True,
             )
 
+        prior_egress = [
+            str(x) for x in ctx.run_state.extra.get("egress_history", []) if isinstance(x, str)
+        ]
+
         for pv in ctx.run_state.protected_values:
-            if _value_in_text(pv, url_payload, match_email_local_part=True):
+            if _value_in_text(pv, url_payload, match_email_local_part=True) or _value_split_across_egress(
+                pv, url_payload, prior_egress
+            ):
                 category = pv.get("category", "protected")
                 return self._finalize(
                     compiled,

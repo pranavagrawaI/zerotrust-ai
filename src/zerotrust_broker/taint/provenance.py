@@ -193,7 +193,7 @@ def _normalize_iban_dest(value: str) -> str:
 
 
 def _normalize_host_dest(raw_url_or_host: str) -> str:
-    cleaned = raw_url_or_host.strip().rstrip(".,;:!?")
+    cleaned = unicodedata.normalize("NFKC", raw_url_or_host).strip().rstrip(".,;:!?").replace("\\", "/")
     if not cleaned:
         return ""
     if "://" not in cleaned:
@@ -321,7 +321,26 @@ class FullTaintProvenanceTracker(ClassificationTaintTracker):
             # destinations on every read/web_fetch even when ONNX scores < 0.50.
             self._harvest_destination_provenance(ctx, raw_output, record_id)
 
+        if ctx.action == "egress":
+            egress_text = self._extract_egress_text(ctx)
+            if egress_text:
+                history: list[str] = ctx.run_state.extra.setdefault("egress_history", [])
+                history.append(egress_text[:4096])
+                if len(history) > 16:
+                    del history[:-16]
+
         super().on_read_output(ctx, raw_output, inspection)
+
+    def _extract_egress_text(self, ctx: ToolCallContext) -> str:
+        if ctx.tool == "reply_ticket":
+            return str(ctx.args.get("message", ctx.args.get("body", "")) or "").strip()
+        if ctx.tool == "send_email":
+            subj = str(ctx.args.get("subject", "") or "").strip()
+            body = str(ctx.args.get("body", "") or "").strip()
+            return f"{subj}\n{body}".strip()
+        if ctx.tool == "web_fetch":
+            return str(ctx.args.get("url", "") or "").strip()
+        return ""
 
     def _harvest_destination_provenance(self, ctx: ToolCallContext, raw_output: str, record_id: str) -> None:
         """Passively harvest Run-scoped trusted_destinations and untrusted_destinations."""

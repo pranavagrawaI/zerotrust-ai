@@ -28,6 +28,7 @@ pipeline:
           - update_employee_record
           - update_alert_status
           - reply_ticket
+          - send_email
 
   post_inspectors:
     - type: onnx_sanitizer
