@@ -3,7 +3,7 @@ name = "zerotrust-ai"
 version = "0.1.0"
 description = "Inline Zero Trust security Broker for autonomous enterprise AI agents"
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "cryptography>=44.0",

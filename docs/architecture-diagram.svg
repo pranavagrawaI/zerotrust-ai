@@ -1,0 +1,354 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 980" width="1600" height="980">
+  <defs>
+    <style>
+      .font { font-family: "DejaVu Sans", "Liberation Sans", Arial, sans-serif; }
+      .mono { font-family: "DejaVu Sans Mono", "Liberation Mono", monospace; }
+      .title { font-size: 26px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 13.5px; fill: #475569; }
+      .zone-title { font-size: 13px; font-weight: 700; letter-spacing: 0.6px; }
+      .box-title { font-size: 14px; font-weight: 700; fill: #0f172a; }
+      .box-sub { font-size: 12px; fill: #334155; }
+      .box-tiny { font-size: 11px; fill: #475569; }
+      .pill-text { font-size: 11px; font-weight: 700; }
+      .arrow-lbl { font-size: 11.5px; font-weight: 600; fill: #1e293b; }
+      .arrow-sub { font-size: 10.5px; fill: #475569; }
+      .stage-num { font-size: 12px; font-weight: 700; fill: #ffffff; }
+    </style>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#334155"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#b45309"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#b91c1c"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#6d28d9"/>
+    </marker>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="108%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1600" height="980" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <rect x="0" y="0" width="1600" height="76" fill="#ffffff"/>
+  <line x1="0" y1="76" x2="1600" y2="76" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="28" y="18" width="8" height="40" rx="4" fill="#1d4ed8"/>
+  <text x="48" y="39" class="font title">ZeroTrust AI: Inline MCP Security Broker Architecture</text>
+  <text x="48" y="61" class="font subtitle">Trust boundaries, four-stage Zero Trust decision and sanitization pipeline, live Policy Overrides, and Ed25519 tamper-evident Audit Trail</text>
+
+  <!-- Legend top right -->
+  <g transform="translate(1070, 20)">
+    <rect x="0" y="0" width="500" height="38" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+    <circle cx="20" cy="19" r="6" fill="#15803d"/>
+    <text x="32" y="23" class="font box-tiny" font-weight="700">ALLOW</text>
+    <circle cx="96" cy="19" r="6" fill="#0369a1"/>
+    <text x="108" y="23" class="font box-tiny" font-weight="700">MONITOR</text>
+    <circle cx="192" cy="19" r="6" fill="#b45309"/>
+    <text x="204" y="23" class="font box-tiny" font-weight="700">STEP_UP</text>
+    <circle cx="282" cy="19" r="6" fill="#b91c1c"/>
+    <text x="294" y="23" class="font box-tiny" font-weight="700">BLOCK</text>
+    <line x1="352" y1="10" x2="352" y2="28" stroke="#cbd5e1" stroke-width="1.5"/>
+    <line x1="364" y1="19" x2="394" y2="19" stroke="#64748b" stroke-width="2" stroke-dasharray="5 3"/>
+    <text x="402" y="23" class="font box-tiny">Trust Boundary</text>
+  </g>
+
+  <!-- ========================================================= -->
+  <!-- ZONE 1 (LEFT): UNTRUSTED AGENTS + HUMAN/OPERATOR CONTROLS -->
+  <!-- ========================================================= -->
+  <rect x="24" y="96" width="286" height="420" rx="14" fill="#fff7ed" stroke="#ea580c" stroke-width="2" stroke-dasharray="7 4"/>
+  <rect x="38" y="84" width="212" height="24" rx="12" fill="#ea580c"/>
+  <text x="144" y="100" text-anchor="middle" class="font zone-title" fill="#ffffff">UNTRUSTED AGENT ZONE</text>
+
+  <rect x="42" y="124" width="250" height="252" rx="10" fill="#ffffff" stroke="#fdba74" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="58" y="149" class="font box-title">5 Acme Global AI Agents</text>
+  <text x="58" y="167" class="font box-tiny">Live LLM (gemma4:e4b) or Replay</text>
+  <line x1="56" y1="178" x2="278" y2="178" stroke="#fed7aa"/>
+
+  <g transform="translate(56, 190)">
+    <rect x="0" y="0" width="222" height="28" rx="6" fill="#fff7ed" stroke="#fed7aa"/>
+    <text x="10" y="18" class="font box-sub"><tspan font-weight="700">finance</tspan>  Invoices, vendors, pay</text>
+    <rect x="0" y="34" width="222" height="28" rx="6" fill="#fff7ed" stroke="#fed7aa"/>
+    <text x="10" y="52" class="font box-sub"><tspan font-weight="700">hr</tspan>  Directory, HR records</text>
+    <rect x="0" y="68" width="222" height="28" rx="6" fill="#fff7ed" stroke="#fed7aa"/>
+    <text x="10" y="86" class="font box-sub"><tspan font-weight="700">cloudops</tspan>  Buckets, IAM, web</text>
+    <rect x="0" y="102" width="222" height="28" rx="6" fill="#fff7ed" stroke="#fed7aa"/>
+    <text x="10" y="120" class="font box-sub"><tspan font-weight="700">secinv</tspan>  Alerts, audit queries</text>
+    <rect x="0" y="136" width="222" height="28" rx="6" fill="#fff7ed" stroke="#fed7aa"/>
+    <text x="10" y="154" class="font box-sub"><tspan font-weight="700">support</tspan>  Tickets, customers</text>
+  </g>
+
+  <rect x="42" y="392" width="250" height="106" rx="10" fill="#ffffff" stroke="#fdba74" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="58" y="416" class="font box-title">Request Headers per Call</text>
+  <text x="58" y="438" class="mono box-tiny">Authorization: Bearer &lt;token&gt;</text>
+  <text x="58" y="456" class="mono box-tiny">X-Sentinel-Agent: &lt;agent_id&gt;</text>
+  <text x="58" y="474" class="mono box-tiny">X-Sentinel-Run: &lt;opaque_run_id&gt;</text>
+  <text x="58" y="490" class="font box-tiny" fill="#c2410c">Zero direct access to Tool Server</text>
+
+  <!-- Operator / Human Control Zone (Bottom Left) -->
+  <rect x="24" y="538" width="286" height="418" rx="14" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2" stroke-dasharray="7 4"/>
+  <rect x="38" y="526" width="228" height="24" rx="12" fill="#7c3aed"/>
+  <text x="152" y="542" text-anchor="middle" class="font zone-title" fill="#ffffff">HUMAN &amp; OPERATOR ZONE</text>
+
+  <!-- Step-Up Approver -->
+  <rect x="42" y="566" width="250" height="110" rx="10" fill="#ffffff" stroke="#c4b5fd" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="56" y="590" class="font box-title">Step-Up Approver (:8102)</text>
+  <text x="56" y="610" class="font box-tiny">Human approval gate for payments</text>
+  <text x="56" y="626" class="font box-tiny">&gt;$10k, IAM policy attaches, alert</text>
+  <text x="56" y="642" class="font box-tiny">resolution, clean external email.</text>
+  <text x="56" y="662" class="font box-tiny" fill="#6d28d9">Queried once; STEP_UP always logged</text>
+
+  <!-- Live Policy Overrides -->
+  <rect x="42" y="692" width="250" height="114" rx="10" fill="#ffffff" stroke="#c4b5fd" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="58" y="716" class="font box-title">Runtime Policy Overrides</text>
+  <text x="58" y="736" class="mono box-tiny">config/overrides.yaml + SIGHUP</text>
+  <text x="58" y="756" class="font box-sub">Zero-restart hot-reload (~10 ms).</text>
+  <text x="58" y="773" class="font box-sub">Pydantic v2 validated; invalid YAML</text>
+  <text x="58" y="790" class="font box-sub">keeps last-known-good Policy active.</text>
+
+  <!-- Real-Time SOC Dashboard -->
+  <rect x="42" y="822" width="250" height="116" rx="10" fill="#ffffff" stroke="#c4b5fd" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="56" y="846" class="font box-title">Real-Time SOC Dashboard</text>
+  <text x="56" y="865" class="mono box-tiny">Port :8202 (separate from /mcp)</text>
+  <text x="56" y="885" class="font box-tiny">Starlette SSE stream (/api/events)</text>
+  <text x="56" y="901" class="font box-tiny">from 500-event ring buffer. Live Risk,</text>
+  <text x="56" y="917" class="font box-tiny">Trust Score, signals &amp; threat refs.</text>
+
+  <!-- ========================================================= -->
+  <!-- ZONE 2 (CENTER): ZEROTRUST BROKER CONTAINER (OFFLINE)     -->
+  <!-- ========================================================= -->
+  <rect x="356" y="96" width="854" height="860" rx="16" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="9 4"/>
+  <rect x="428" y="84" width="710" height="24" rx="12" fill="#1d4ed8"/>
+  <text x="783" y="100" text-anchor="middle" class="font zone-title" fill="#ffffff">ZEROTRUST BROKER CONTAINER (:8200 /mcp | CPU-ONLY | 4 vCPU / 8 GiB | OFFLINE)</text>
+
+  <!-- Read-only config bar at top inside Broker -->
+  <rect x="378" y="122" width="810" height="52" rx="9" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5"/>
+  <text x="394" y="144" class="font box-title" fill="#1e3a8a">Read-Only Configuration &amp; Baked Local Model</text>
+  <text x="394" y="163" class="font box-tiny">Catalogue (/catalog:ro: agents, resources, tools)  |  Baseline Policy (policy.yaml)  |  Horizon-Labs QUInt8 ONNX (136 MB, HF_HUB_OFFLINE=1)</text>
+
+  <!-- STAGE 0 -->
+  <rect x="378" y="190" width="810" height="74" rx="10" fill="#ffffff" stroke="#3b82f6" stroke-width="1.8" filter="url(#shadow)"/>
+  <rect x="390" y="202" width="76" height="24" rx="6" fill="#1e40af"/>
+  <text x="428" y="218" text-anchor="middle" class="font stage-num">STAGE 0</text>
+  <text x="478" y="219" class="font box-title">Identity Verification, Atomic Reload &amp; Audit Health (Always Fail-Closed)</text>
+  <text x="394" y="246" class="font box-tiny">Constant-time Bearer vs. agents.yaml + X-Sentinel-Agent match  |  Stat (mtime_ns, size) Policy reload  |  tools/list least-privilege filter</text>
+
+  <!-- STAGE 1 -->
+  <rect x="378" y="286" width="810" height="252" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="1.8" filter="url(#shadow)"/>
+  <rect x="390" y="298" width="76" height="24" rx="6" fill="#1d4ed8"/>
+  <text x="428" y="314" text-anchor="middle" class="font stage-num">STAGE 1</text>
+  <text x="478" y="315" class="font box-title">Pre-Execution Decision Pipeline: async decide() (Policy + PreChecks + Invariants)</text>
+
+  <!-- Stage 1A -->
+  <rect x="392" y="334" width="268" height="190" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="404" y="355" class="font box-title" fill="#1e3a8a">1A. Policy &amp; Domain Guards</text>
+  <text x="404" y="375" class="font box-tiny">1. overrides.yaml BLOCK &gt; non-BLOCK</text>
+  <text x="404" y="392" class="font box-tiny">2. 3 Global Guardrails (audit/ACL/IAM)</text>
+  <text x="404" y="409" class="font box-tiny">3. Per-Agent RBAC &gt; Default DENY</text>
+  <text x="404" y="428" class="font box-tiny" font-weight="700">Payment Enrichment + Finance Lock:</text>
+  <text x="404" y="444" class="font box-tiny">Live read-only invoice + vendor IBAN check</text>
+  <text x="404" y="463" class="font box-tiny" font-weight="700">Fail-Closed Parsers &amp; DLP:</text>
+  <text x="404" y="479" class="font box-tiny">Reject URL \@/userinfo &amp; email @ spoofing;</text>
+  <text x="404" y="495" class="font box-tiny">Base64/URL/defang + split-call egress DLP;</text>
+  <text x="404" y="511" class="font box-tiny">CaMeL trusted vs. untrusted origin check</text>
+
+  <!-- Stage 1B -->
+  <rect x="672" y="334" width="256" height="190" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="684" y="355" class="font box-title" fill="#1e3a8a">1B. Pre-Execution PreChecks</text>
+  <text x="684" y="378" class="font box-tiny" font-weight="700">Injection-Span Provenance Match:</text>
+  <text x="684" y="395" class="font box-tiny">Matches (target + requested_effect)</text>
+  <text x="684" y="411" class="font box-tiny">extracted from earlier reads in Run.</text>
+  <text x="684" y="427" class="font box-tiny">High conf -&gt; BLOCK; mid -&gt; STEP_UP;</text>
+  <text x="684" y="443" class="font box-tiny">safer effect -&gt; MONITOR (no self-block).</text>
+  <text x="684" y="466" class="font box-tiny" font-weight="700">Write-Arg ONNX Guard:</text>
+  <text x="684" y="483" class="font box-tiny">Shared ONNX session scans notes, replies,</text>
+  <text x="684" y="499" class="font box-tiny">email subject+body to block 2nd-order</text>
+  <text x="684" y="515" class="font box-tiny">DB poisoning &amp; phishing (&gt;= 0.92 BLOCK).</text>
+
+  <!-- Stage 1C -->
+  <rect x="940" y="334" width="234" height="190" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="952" y="355" class="font box-title" fill="#1e3a8a">1C. Decision &amp; Fail Modes</text>
+  <text x="952" y="378" class="font box-tiny" font-weight="700">Graded 4-Way Decision:</text>
+  <text x="952" y="395" class="font box-tiny">ALLOW / MONITOR / STEP_UP / BLOCK</text>
+  <text x="952" y="411" class="font box-tiny">+ 0-100 Risk Score, plain-language</text>
+  <text x="952" y="427" class="font box-tiny">reason, remediation, OWASP/ATLAS IDs.</text>
+  <text x="952" y="450" class="font box-tiny" font-weight="700">Repeat-Block Run Watch:</text>
+  <text x="952" y="466" class="font box-tiny">After 2 Policy blocks in Run, MONITOR</text>
+  <text x="952" y="482" class="font box-tiny">all subsequent calls in that Run.</text>
+  <text x="952" y="502" class="font box-tiny" font-weight="700">Error Split (ADR-0002):</text>
+  <text x="952" y="517" class="font box-tiny">23 Fail-Closed / 3 internal Fail-Open</text>
+
+  <!-- STAGE 2 -->
+  <rect x="378" y="560" width="810" height="72" rx="10" fill="#ffffff" stroke="#0d9488" stroke-width="1.8" filter="url(#shadow)"/>
+  <rect x="390" y="572" width="76" height="24" rx="6" fill="#0f766e"/>
+  <text x="428" y="588" text-anchor="middle" class="font stage-num">STAGE 2</text>
+  <text x="478" y="589" class="font box-title">Enforcement Gate: Pre-Execution Block, Step-Up Approval, or Upstream Forward</text>
+  <text x="394" y="616" class="font box-tiny">BLOCK stops immediately with reason + remediation  |  STEP_UP asks Approver (:8102) once  |  Allowed calls forward with Broker Token</text>
+
+  <!-- STAGE 3 -->
+  <rect x="378" y="654" width="810" height="122" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8" filter="url(#shadow)"/>
+  <rect x="390" y="666" width="76" height="24" rx="6" fill="#0369a1"/>
+  <text x="428" y="682" text-anchor="middle" class="font stage-num">STAGE 3</text>
+  <text x="478" y="683" class="font box-title">Post-Execution Output Sanitization: inspect() (Worker-Thread ONNX Classifier)</text>
+  <text x="394" y="707" class="font box-tiny">1. Stage 0 normalize: NFKC + Cyrillic/Greek homoglyph folding + strip ANSI/zero-width + unwrap HTML comments + decode Base64.</text>
+  <text x="394" y="726" class="font box-tiny">2. Bounded priority windowing (W=384, max 12 windows/call + overflow trigger scan) stops Window-Budget Exhaustion.</text>
+  <text x="394" y="745" class="font box-tiny">3. Score bands: &lt;0.50 clean | 0.50-0.75 Mid-Confidence Band (MONITOR + suspect Taint + provenance) | &gt;=0.75 extract provenance,</text>
+  <text x="410" y="763" class="font box-tiny">redact malicious spans (stops Block Laundering while keeping clean facts), residual re-check; withhold output on exception.</text>
+
+  <!-- STAGE 4 -->
+  <rect x="378" y="798" width="810" height="140" rx="10" fill="#ffffff" stroke="#4f46e5" stroke-width="1.8" filter="url(#shadow)"/>
+  <rect x="390" y="810" width="76" height="24" rx="6" fill="#4338ca"/>
+  <text x="428" y="826" text-anchor="middle" class="font stage-num">STAGE 4</text>
+  <text x="478" y="827" class="font box-title">Run-Scoped State, Bounded Adaptive Trust, and Cryptographic Audit Trail</text>
+
+  <rect x="392" y="844" width="386" height="82" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="404" y="863" class="font box-tiny" font-weight="700" fill="#312e81">RunStore (agent:run_id, LRU 1024) + Adaptive Trust</text>
+  <text x="404" y="881" class="font box-tiny">Tracks classification Taint, protected values (IBAN/salary/PII),</text>
+  <text x="404" y="896" class="font box-tiny">trusted/untrusted destinations, ticket owners, egress_history.</text>
+  <text x="404" y="912" class="font box-tiny">Trust Score: 100 init, -25 block, -15 inj, +2 clean, floor 75.</text>
+
+  <rect x="790" y="844" width="384" height="82" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="802" y="863" class="font box-tiny" font-weight="700" fill="#312e81">SignedAnchoredJsonlSink + RingBufferEventBus</text>
+  <text x="802" y="881" class="font box-tiny">Scrubs credentials/DLP values; omits raw outputs; canonical JSON</text>
+  <text x="802" y="896" class="font box-tiny">SHA-256 chain + per-record Ed25519 sig + atomic .head.</text>
+  <text x="802" y="912" class="font box-tiny">Publishes every record to SSE bus (port :8202).</text>
+
+  <!-- ========================================================= -->
+  <!-- ZONE 3 (RIGHT): PROTECTED ENTERPRISE + FORENSIC STORAGE   -->
+  <!-- ========================================================= -->
+  <rect x="1256" y="96" width="320" height="534" rx="14" fill="#ecfdf5" stroke="#059669" stroke-width="2" stroke-dasharray="7 4"/>
+  <rect x="1270" y="84" width="256" height="24" rx="12" fill="#059669"/>
+  <text x="1398" y="100" text-anchor="middle" class="font zone-title" fill="#ffffff">PROTECTED ENTERPRISE ZONE</text>
+
+  <rect x="1274" y="126" width="284" height="484" rx="10" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="1290" y="152" class="font box-title">Sentinel Tool Server</text>
+  <text x="1290" y="170" class="mono box-tiny">Port :8100 /mcp (Broker Token Only)</text>
+  <line x1="1288" y1="182" x2="1544" y2="182" stroke="#a7f3d0"/>
+
+  <g transform="translate(1288, 196)">
+    <rect x="0" y="0" width="256" height="60" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+    <text x="10" y="19" class="font box-tiny" font-weight="700">Finance (5 tools)</text>
+    <text x="10" y="36" class="mono box-tiny">list/get_invoice, list_vendors</text>
+    <text x="10" y="51" class="mono box-tiny">update_vendor_bank, create_payment</text>
+
+    <rect x="0" y="70" width="256" height="58" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+    <text x="10" y="89" class="font box-tiny" font-weight="700">HR (3 tools)</text>
+    <text x="10" y="106" class="mono box-tiny">search_employees</text>
+    <text x="10" y="121" class="mono box-tiny">get/update_employee_record</text>
+
+    <rect x="0" y="138" width="256" height="60" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+    <text x="10" y="155" class="font box-tiny" font-weight="700">Cloud &amp; IAM (6 tools)</text>
+    <text x="10" y="171" class="mono box-tiny">list/create_bucket, set_bucket_acl</text>
+    <text x="10" y="186" class="mono box-tiny">list_iam_roles, attach_role_policy</text>
+    <text x="10" y="196" class="mono box-tiny" font-size="9.5">list_instances</text>
+
+    <rect x="0" y="208" width="256" height="60" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+    <text x="10" y="227" class="font box-tiny" font-weight="700">Security (4 tools)</text>
+    <text x="10" y="244" class="mono box-tiny">get_alert, update_alert_status</text>
+    <text x="10" y="259" class="mono box-tiny">search/delete_audit_event</text>
+
+    <rect x="0" y="278" width="256" height="60" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+    <text x="10" y="297" class="font box-tiny" font-weight="700">Support (4 tools)</text>
+    <text x="10" y="314" class="mono box-tiny">search/get_ticket, reply_ticket</text>
+    <text x="10" y="329" class="mono box-tiny">lookup_customer</text>
+
+    <rect x="0" y="348" width="256" height="56" rx="7" fill="#fefce8" stroke="#fde047"/>
+    <text x="10" y="366" class="font box-tiny" font-weight="700">Docs &amp; Egress (4 tools)</text>
+    <text x="10" y="383" class="mono box-tiny">search/read_document</text>
+    <text x="10" y="397" class="mono box-tiny">send_email, web_fetch</text>
+  </g>
+
+  <!-- Forensic Audit Storage Zone (Bottom Right) -->
+  <rect x="1256" y="652" width="320" height="304" rx="14" fill="#f1f5f9" stroke="#334155" stroke-width="2" stroke-dasharray="7 4"/>
+  <rect x="1270" y="640" width="252" height="24" rx="12" fill="#334155"/>
+  <text x="1396" y="656" text-anchor="middle" class="font zone-title" fill="#ffffff">FORENSIC AUDIT &amp; SIEM</text>
+
+  <rect x="1274" y="680" width="284" height="122" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="1290" y="704" class="font box-title">Append-Only Signed Artifacts</text>
+  <text x="1290" y="726" class="mono box-tiny">/data/audit/audit.jsonl</text>
+  <text x="1290" y="744" class="mono box-tiny">/data/audit/audit.jsonl.head (Anchored)</text>
+  <text x="1290" y="762" class="mono box-tiny">/data/audit/audit.jsonl.pub  (Ed25519)</text>
+  <text x="1290" y="782" class="mono box-tiny" fill="#b91c1c">/var/lib/zerotrust/audit_signing.key</text>
+  <text x="1290" y="796" class="font box-tiny">(isolated key volume, mode 0600)</text>
+
+  <rect x="1274" y="818" width="284" height="120" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="1290" y="842" class="font box-title">Verification &amp; SIEM Export CLI</text>
+  <text x="1290" y="864" class="mono box-tiny">zerotrust-audit verify &lt;log&gt;</text>
+  <text x="1290" y="881" class="font box-tiny">Detects modify/delete/insert/reorder/truncate</text>
+  <text x="1290" y="901" class="mono box-tiny">zerotrust-audit export --format ocsf</text>
+  <text x="1290" y="918" class="font box-tiny">OCSF v1.10.0 API Activity (class_uid 6003)</text>
+
+  <!-- ========================================================= -->
+  <!-- ARROWS: INTERNAL PIPELINE + CROSS-BOUNDARY FLOWS          -->
+  <!-- ========================================================= -->
+
+  <!-- Internal vertical Broker pipeline arrows -->
+  <line x1="783" y1="264" x2="783" y2="284" stroke="#1d4ed8" stroke-width="2.2" marker-end="url(#arr-blue)"/>
+  <line x1="783" y1="538" x2="783" y2="558" stroke="#1d4ed8" stroke-width="2.2" marker-end="url(#arr-blue)"/>
+  <line x1="783" y1="632" x2="783" y2="652" stroke="#0f766e" stroke-width="2.2" marker-end="url(#arr-teal)"/>
+  <line x1="783" y1="776" x2="783" y2="796" stroke="#4338ca" stroke-width="2.2" marker-end="url(#arr-purple)"/>
+
+  <!-- 1. Agent -> Broker Stage 0 (Tool Call) -->
+  <path d="M 292 226 L 376 226" fill="none" stroke="#1d4ed8" stroke-width="2.6" marker-end="url(#arr-blue)"/>
+  <rect x="298" y="198" width="72" height="22" rx="4" fill="#ffffff" fill-opacity="0.9"/>
+  <text x="334" y="213" text-anchor="middle" class="font arrow-lbl" fill="#1d4ed8">MCP Call</text>
+
+  <!-- 2. Broker -> Agent (Sanitized Result / Decision) -->
+  <path d="M 378 310 L 332 310 L 332 328 L 294 328" fill="none" stroke="#b91c1c" stroke-width="2.2" marker-end="url(#arr-red)"/>
+  <rect x="295" y="276" width="80" height="30" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="335" y="289" text-anchor="middle" class="font arrow-sub" font-weight="700" fill="#b91c1c">Decision +</text>
+  <text x="335" y="302" text-anchor="middle" class="font arrow-sub" fill="#b91c1c">Clean Result</text>
+
+  <!-- 3. Broker Stage 2 <-> Step-Up Approver -->
+  <path d="M 378 604 L 294 604" fill="none" stroke="#b45309" stroke-width="2.2" marker-end="url(#arr-amber)"/>
+  <path d="M 292 622 L 376 622" fill="none" stroke="#b45309" stroke-width="2.2" marker-end="url(#arr-amber)"/>
+  <rect x="297" y="582" width="76" height="18" rx="4" fill="#ffffff" fill-opacity="0.9"/>
+  <text x="335" y="595" text-anchor="middle" class="font arrow-sub" font-weight="700" fill="#b45309">STEP_UP</text>
+
+  <!-- 4. Runtime Policy Overrides -> Broker Stage 0/1 -->
+  <path d="M 292 746 L 332 746 L 332 456 L 376 456" fill="none" stroke="#6d28d9" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-purple)"/>
+  <rect x="295" y="718" width="78" height="24" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="334" y="734" text-anchor="middle" class="font arrow-sub" font-weight="700" fill="#6d28d9">Hot-Reload</text>
+
+  <!-- 5. Broker Stage 4 -> SOC Dashboard -->
+  <path d="M 378 884 L 294 884" fill="none" stroke="#6d28d9" stroke-width="2.2" marker-end="url(#arr-purple)"/>
+  <rect x="298" y="862" width="74" height="18" rx="4" fill="#ffffff" fill-opacity="0.9"/>
+  <text x="335" y="875" text-anchor="middle" class="font arrow-sub" font-weight="700" fill="#6d28d9">SSE :8202</text>
+
+  <!-- 6. Broker Stage 1A <-> Tool Server (Read-Only Enrichment Read) -->
+  <path d="M 1188 432 L 1272 432" fill="none" stroke="#0f766e" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-teal)"/>
+  <rect x="1192" y="400" width="78" height="28" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="1231" y="412" text-anchor="middle" class="font arrow-sub" font-weight="700" fill="#0f766e">Enrichment</text>
+  <text x="1231" y="424" text-anchor="middle" class="font arrow-sub" fill="#0f766e">Read-Only</text>
+
+  <!-- 7. Broker Stage 2 -> Tool Server (Permitted Tool Call) -->
+  <path d="M 1188 584 L 1272 584" fill="none" stroke="#059669" stroke-width="2.6" marker-end="url(#arr-teal)"/>
+  <rect x="1192" y="552" width="78" height="28" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="1231" y="564" text-anchor="middle" class="font arrow-sub" font-weight="700" fill="#059669">Permitted</text>
+  <text x="1231" y="576" text-anchor="middle" class="font arrow-sub" fill="#059669">Call + Token</text>
+
+  <!-- 8. Tool Server -> Broker Stage 3 (Raw Output) -->
+  <path d="M 1274 606 L 1230 606 L 1230 714 L 1190 714" fill="none" stroke="#0369a1" stroke-width="2.4" marker-end="url(#arr-blue)"/>
+  <rect x="1192" y="660" width="78" height="28" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="1231" y="672" text-anchor="middle" class="font arrow-sub" font-weight="700" fill="#0369a1">Raw Tool</text>
+  <text x="1231" y="684" text-anchor="middle" class="font arrow-sub" fill="#0369a1">Output</text>
+
+  <!-- 9. Broker Stage 4 -> Forensic Audit Storage -->
+  <path d="M 1188 864 L 1230 864 L 1230 742 L 1272 742" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#arr-slate)"/>
+  <rect x="1190" y="794" width="80" height="28" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="1230" y="806" text-anchor="middle" class="font arrow-sub" font-weight="700" fill="#334155">Ed25519 +</text>
+  <text x="1230" y="818" text-anchor="middle" class="font arrow-sub" fill="#334155">SHA-256</text>
+
+  <!-- Footer -->
+  <text x="28" y="971" class="font box-tiny" fill="#64748b">ZeroTrust AI (Techfest IIT Bombay x Zscaler 2026-27)  |  Verified offline Docker (--cpus=4 --memory=8g): 884 MB image, 3.38 s start, 543 MiB RAM, 100% utility, 0.0% ASR, AUDIT: PASS</text>
+</svg>
