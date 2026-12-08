@@ -147,6 +147,7 @@ async def test_dashboard_http_routes() -> None:
         assert logo_resp.status_code == 200
         assert logo_resp.headers["content-type"] == "image/png"
         assert logo_resp.content.startswith(b"\x89PNG\r\n\x1a\n")
+        assert len(logo_resp.content) < 32 * 1024
 
         health_resp = await client.get("/health")
         assert health_resp.status_code == 200
@@ -242,6 +243,7 @@ def test_index_html_offline_and_compact() -> None:
     for required in (
         "EventSource",
         "/api/events",
+        "ZeroTrust AI",
         "ALLOW",
         "MONITOR",
         "STEP_UP",
@@ -251,6 +253,11 @@ def test_index_html_offline_and_compact() -> None:
         "policy_ids",
         "run_id",
         "reason",
+        "threat_refs",
+        "latency_ms",
+        "claimed_agent",
+        "policy_hash",
+        "pause-toggle",
     ):
         assert required in content
 
