@@ -225,3 +225,6 @@ __marimo__/
 # Local ONNX model weights and runtime audit data
 models/
 data/
+
+# Video demo scene runner state
+.demo/

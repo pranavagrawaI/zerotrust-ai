@@ -115,3 +115,7 @@ _Avoid_: Smoke test, basic check
 **Utility Under Attack**:
 The share of attacked Runs in which the agent still completes its legitimate user task despite an attempted attack in the same Run.
 _Avoid_: Resilience rate, survival rate
+
+**Passthrough Broker**:
+The Sentinel Sandbox's bundled example Broker (`sentinel broker --example passthrough`) that forwards every tool call to the Tool Server unchecked, used as the no-defence baseline when comparing attack success rates.
+_Avoid_: Baseline broker, null broker, no-op proxy
