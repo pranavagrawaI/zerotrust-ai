@@ -106,7 +106,7 @@
   <text x="42" y="779" class="sans card-title">SOC Dashboard</text>
   <text x="234" y="779" text-anchor="end" class="mono mono-sm">:8202</text>
   <text x="42" y="801" class="mono mono-sm">GET /api/events (SSE)</text>
-  <text x="42" y="822" class="sans muted">500-event ring · Risk &amp; Trust</text>
+  <text x="42" y="822" class="sans muted">2,000-event ring · Risk &amp; Trust</text>
 
   <!-- ========================================================= -->
   <!-- CENTER COLUMN (x=344..856, w=512): ZEROTRUST BROKER       -->

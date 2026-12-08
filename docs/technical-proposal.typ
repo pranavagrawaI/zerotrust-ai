@@ -359,7 +359,7 @@ Calls (unverified or blocked) and reloads append to `audit.jsonl`; write errors 
 
 == Claimed bonus features (2 of 2 allowed)
 
-+ *Real-Time SOC Dashboard (port 8202).* An offline Starlette UI streams a 500-event SSE buffer (`/api/events`) with live Decisions, scores, signals, taxonomy IDs, and reloads off `/mcp`.
++ *Real-Time SOC Dashboard (port 8202).* An offline Starlette UI streams a 2,000-event SSE buffer (`/api/events`) with live Decisions, scores, signals, taxonomy IDs, and reloads off `/mcp`.
 + *Bounded Adaptive Trust Engine.* A per-Run 0 to 100 Trust Score starts at the agent's baseline (initially 100; −25 block, −15 injection, −20 denied Step-Up, +2 clean). Cross-run baselines decay (−5 block, +2 clean; floor 75) for SOC telemetry without altering Decisions.
 
 = Novelty and verified readiness

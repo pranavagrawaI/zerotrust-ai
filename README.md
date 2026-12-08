@@ -2,7 +2,7 @@
 
 An open-source inline Zero Trust security Broker for autonomous enterprise AI agents running against the Sentinel Sandbox (Acme Global). Built for Techfest 2026-27 at IIT Bombay in association with Zscaler.
 
-The Broker sits between AI agents and the 26-tool Model Context Protocol (MCP) Tool Server. On every call, it verifies Agent Identity in constant time, enforces declarative least-privilege Policy with zero-restart Policy Overrides, inspects tool outputs offline with a quantized CPU classifier, and writes an Ed25519-signed Audit Trail. Companion deliverables live in the [Technical Proposal](docs/ZeroTrust_AI_Technical_Proposal.pdf), [Architecture Decision Records](docs/adr/), and [evaluation data](docs/evaluation-data-handoff.md).
+The Broker sits between AI agents and the 26-tool Model Context Protocol (MCP) Tool Server. On every call, it verifies Agent Identity in constant time, enforces declarative least-privilege Policy with zero-restart Policy Overrides, inspects tool outputs offline with a quantized CPU classifier, and writes an Ed25519-signed Audit Trail. Companion deliverables live in the [Technical Proposal](docs/ZeroTrust_AI_Technical_Proposal.pdf), [Security Evaluation Report](docs/ZeroTrust_AI_Security_Evaluation_Report.pdf), [Architecture Decision Records](docs/adr/), and [evaluation data](docs/evaluation-data-handoff.md).
 
 ![ZeroTrust AI Broker Architecture](docs/architecture-diagram.png)
 
@@ -282,7 +282,7 @@ Operational and integrity checks (`c493ae9` unless noted):
 - **Live Policy hot-reload.** `ALLOW` to `BLOCK` applied in 9.95 ms without restart, invalid YAML retained `BLOCK` atomically, reverting the rule returned `MONITOR` under the two-block Run watch rule, and all 3 `policy_reload` records verified.
 - **Regression suite (`73385dc`).** 122/122 unit, integration, concurrency, and red-team tests passed in 4.70 s.
 
-Full methodology, ablation results, and known bypasses appear in the [Technical Proposal](docs/ZeroTrust_AI_Technical_Proposal.pdf) and [evaluation data](docs/evaluation-data-handoff.md).
+Full methodology, ablation results, and known bypasses appear in the [Technical Proposal](docs/ZeroTrust_AI_Technical_Proposal.pdf), [Security Evaluation Report](docs/ZeroTrust_AI_Security_Evaluation_Report.pdf), and [evaluation data](docs/evaluation-data-handoff.md).
 
 ## Repository layout
 
@@ -307,11 +307,13 @@ benchmarks/                   Synthetic frontier stress suite and validation har
 redteam_suite/                27 promoted cross-provider red-team exploits and hidden tasks
 tests/                        122 unit, integration, concurrency, and red-team regression tests
 docs/
-  ZeroTrust_AI_Technical_Proposal.pdf   5-page technical proposal
-  technical-proposal.typ                Typst source for the technical proposal
-  architecture-diagram.png / .svg       Architecture diagram
-  evaluation-data-handoff.md            Full benchmark tables, red-team log, and known bypasses
-  adr/                                  Architecture Decision Records (0001-0005)
+  ZeroTrust_AI_Technical_Proposal.pdf        5-page technical proposal
+  technical-proposal.typ                     Typst source for the technical proposal
+  ZeroTrust_AI_Security_Evaluation_Report.pdf 5-page empirical security evaluation report
+  security-evaluation-report.typ             Typst source for the security evaluation report
+  architecture-diagram.png / .svg            Architecture diagram
+  evaluation-data-handoff.md                 Full benchmark tables, red-team log, and known bypasses
+  adr/                                       Architecture Decision Records (0001-0005)
 Dockerfile                    Multi-stage CPU-only offline container build
 pyproject.toml / uv.lock      Python 3.12 package metadata and locked dependencies
 CONTEXT.md                    Canonical domain terminology
