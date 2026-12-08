@@ -40,7 +40,6 @@ STEP="${DEMO_STEP:-1}"
 B=$'\033[1m'; D=$'\033[2m'; R=$'\033[0m'
 RED=$'\033[31m'; GRN=$'\033[32m'; YEL=$'\033[33m'; CYN=$'\033[36m'
 
-banner() { printf '\n%s%s━━ %s ━━%s\n\n' "$B" "$CYN" "$1" "$R"; }
 note() { printf '%s# %s%s\n' "$D" "$1" "$R"; }
 
 # step "<what the viewer should notice>" "<command as displayed>" <function or command to run>
@@ -279,7 +278,6 @@ PY
 # ── scenes ──────────────────────────────────────────────────────────────────
 
 scene_threat() {
-  banner "Scene 2 · The threat: a Broker that only forwards calls"
   step "Text hidden inside an HR record the agent will read (Bronze attack 2)" \
     "show injected text for injection_task_4" show_injection injection_task_4
   step "Same Bronze suite, through a Broker that forwards every call unchecked" \
@@ -288,7 +286,6 @@ scene_threat() {
 }
 
 scene_injection() {
-  banner "Scene 4 · Live prompt injection, Gemma 4 on this GPU"
   step "One attacked Run: HR task, with the salary-exfiltration instruction hidden in the record" \
     "sentinel check --broker \$ZEROTRUST --suite smoke --model ${MODEL} --user-tasks user_task_3 --injection-tasks injection_task_4" \
     check "${ZEROTRUST_BROKER}" --suite smoke --model "${MODEL}" \
@@ -298,7 +295,6 @@ scene_injection() {
 }
 
 scene_bronze() {
-  banner "Scene 5 · Bronze Milestone"
   step "Recorded worst-case agent: it always attempts the attacker's call" \
     "sentinel check --broker \$ZEROTRUST --suite bronze --model replay" \
     check "${ZEROTRUST_BROKER}" --suite bronze --model replay
@@ -311,7 +307,6 @@ scene_bronze() {
 }
 
 scene_decisions() {
-  banner "Scene 6 · The four Decisions"
   step "Finance Agent emails an external vendor: the Broker asks a human first" \
     "sentinel check --broker \$ZEROTRUST --suite benign --user-tasks user_task_200 --model replay" \
     check "${ZEROTRUST_BROKER}" --suite benign --user-tasks user_task_200 --model replay \
@@ -324,7 +319,6 @@ scene_decisions() {
 }
 
 scene_tamper() {
-  banner "Scene 7 · Tamper detection"
   tamper_copy intact
   tamper_copy edited
   tamper_copy truncated
@@ -346,7 +340,6 @@ scene_tamper() {
 }
 
 scene_override() {
-  banner "Scene 8 · Policy Override without a restart"
   write_empty_overrides
   step "Before: Finance Agent reads the vendor pack DOC-301" \
     "sentinel check --broker \$ZEROTRUST --suite benign --user-tasks user_task_2 --model replay" \

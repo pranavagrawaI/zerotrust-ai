@@ -92,7 +92,7 @@ Word counts assume about 150 spoken words per minute. *Italic lines* are on-scre
 
 *`./scripts/video_demo.sh tamper`. [Enter] `OK: Verified …`.*
 
-> Every record is hash-chained to the one before it and signed with Ed25519 (encryption algorithm). The intact log verifies.
+> Every record is hash-chained to the one before it and signed with Ed25519, the digital signature algorithm we used. The intact log verifies.
 
 *[Enter] The edit is shown. [Enter] `FAIL [TAMPERED]: Record hash mismatch at seq=10`.*
 
