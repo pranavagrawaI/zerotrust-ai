@@ -16,6 +16,16 @@ export SANDBOX=/path/to/sentinel-sandbox
 export BROKER_PORT=8200
 ```
 
+### Single-command demo reproduction
+
+After completing step 1 below once (or letting the script prepare the model automatically), reproduce the Bronze Milestone (`BRONZE: PASS`), Ed25519 Audit Trail verification, and `sentinel audit test` (`AUDIT: PASS`) in one command:
+
+```bash
+./scripts/run_demo.sh --sandbox "$SANDBOX" --suite bronze
+```
+
+Pass `--suite full` for the full 135-run replay, or `--out-dir ./demo-artifacts` to keep the generated Audit Trail and verification logs.
+
 ### 1. Install dependencies and prepare the local classifier
 
 Install the runtime and ONNX extras, then download, verify, and quantize the prompt-injection classifier (`model.onnx` is 136 MB after 8-bit unsigned integer quantization, plus a 33 MB tokenizer). Quantization uses the `onnx` build package via `--with onnx`.
@@ -302,7 +312,7 @@ src/zerotrust_broker/
   trust/                      Bounded Adaptive Trust engine
   audit/                      Ed25519 + SHA-256 chain, Anchored Head, argument redaction, OCSF v1.10.0, CLI
   dashboard/                  Optional Starlette and SSE Real-Time SOC Dashboard (port 8202)
-scripts/                      Model preparation (prepare_onnx_model.py) and red-team stress scripts
+scripts/                      Single-command demo (run_demo.sh), model prep (prepare_onnx_model.py), red-team scripts
 benchmarks/                   Synthetic frontier stress suite and validation harness
 redteam_suite/                27 promoted cross-provider red-team exploits and hidden tasks
 tests/                        122 unit, integration, concurrency, and red-team regression tests

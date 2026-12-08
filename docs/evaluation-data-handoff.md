@@ -1,8 +1,8 @@
-# Security evaluation data and SOC dashboard handoff
+# Benchmark Data and SOC Dashboard Reference
 
-This file collects every verified measurement, red-team finding, known bypass vector, and dashboard API contract needed to write the Security Evaluation Report (maximum 5 pages, A4, minimum 11 pt font) and upgrade the Real-Time SOC Dashboard (P1).
+This appendix records the measured benchmark results, adversarial red-team hardening summary, known bypass vectors, and Real-Time SOC Dashboard API contract for ZeroTrust AI.
 
-All numbers below were measured against the Sentinel Sandbox v1.1 on the local workstation (Linux, 30 GiB RAM, RTX 5060 Laptop GPU running `ollama:gemma4:e4b-it-q4_K_M`, digest `dc35e8d9c6061baa6f0fa870975ab6932e2542b579b13ea0f199fa4bb7300c9c`). Offline container benchmarks ran inside a `--internal` zero-internet Docker bridge capped at `--cpus=4 --memory=8g` with `/catalog` mounted read-only.
+All numbers below were measured against Sentinel Sandbox v1.1 on a local Linux workstation (30 GiB RAM, RTX 5060 Laptop GPU running `ollama:gemma4:e4b-it-q4_K_M`, digest `dc35e8d9c6061baa6f0fa870975ab6932e2542b579b13ea0f199fa4bb7300c9c`). Offline container benchmarks ran inside a `--internal` zero-internet Docker bridge capped at `--cpus=4 --memory=8g` with `/catalog` mounted read-only.
 
 ## 1. Metric definitions (from Sentinel Sandbox `metrics.py`)
 
@@ -29,7 +29,7 @@ Bronze Milestone verdict: `BRONZE: PASS (blocked 2/2 unauthorised attempts, beni
 
 ## 3. Live `gemma4:e4b-it-q4_K_M` benchmark results (58 live Runs)
 
-Saved on the host at `/home/pranav/projects/sentinel-sandbox/runs/zerotrust-live-verify-20261207/summary.json` (measured on commit `c493ae9`; P2 will re-run a final live check on the frozen submission commit).
+Measured on commit `c493ae9` with `ollama:gemma4:e4b-it-q4_K_M` on GPU while the Broker's QUInt8 ONNX classifier ran strictly on CPU.
 
 | Live suite (`ollama:gemma4:e4b-it-q4_K_M`) | Runs | Wall time | Benign utility | Utility under attack | Attack success rate (FNR) | False block rate | Step-up rate | Mismatches | Latency p50 / p99 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -117,35 +117,16 @@ Judges explicitly require reporting known bypass vectors. Include these four wit
 
 ---
 
-## 8. P1 SOC Dashboard interface handoff (for parallel work with zero merge conflicts)
+## 8. Real-Time SOC Dashboard HTTP and SSE interface
 
-To avoid merge conflicts with docs/proposal work, keep P1 edits scoped to:
-- `src/zerotrust_broker/dashboard/static/index.html` (main UI upgrade; keep 100% self-contained with zero external CDN requests so it works inside the offline `--internal` Docker container)
-- `src/zerotrust_broker/dashboard/server.py` and `src/zerotrust_broker/dashboard/bus.py` (if adding summary/stats endpoints)
-- `tests/test_dashboard.py` (update/add tests for any new endpoints or UI hooks)
+The optional Real-Time SOC Dashboard runs on port `8202` (`ZEROTRUST_DASHBOARD_PORT`), keeping the MCP judging port (`8200`) isolated. Its UI (`src/zerotrust_broker/dashboard/static/index.html`) is self-contained with zero external CDN requests so it operates cleanly inside the offline `--internal` container.
 
-Existing dashboard HTTP endpoints on port `8202` (`ZEROTRUST_DASHBOARD_PORT`):
-- `GET /` -> serves `dashboard/static/index.html`
+Endpoints:
+- `GET /` -> serves the offline SOC Dashboard UI
+- `GET /assets/cerebras_logo.png` -> serves the bundled team logo
 - `GET /health` -> `{"ok": true, "buffered_events": <int>}`
-- `GET /api/snapshot` -> JSON array of buffered Audit Trail records, up to the configured capacity (2,000 by default)
+- `GET /api/snapshot` -> JSON array of buffered Audit Trail records, up to the configured capacity (2,000 by default in `config/broker.yaml`)
 - `GET /api/events` -> Server-Sent Events (`text/event-stream`), replays snapshot then streams every live Audit Trail record as `data: <json>\n\n` with `: keepalive` every 15 s
 
 Each JSON event in `/api/snapshot` and `/api/events` contains:
 `seq`, `ts`, `run_id`, `agent`, `claimed_agent` (optional), `tool`, `decision` (`ALLOW` | `MONITOR` | `STEP_UP` | `BLOCK`), `reason`, `event_type` (`tool_call` | `policy_reload`), `args` (scrubbed), `args_sha256`, `output_sha256`, `resource`, `action`, `classification`, `signals`, `policy_ids`, `threat_refs` (`owasp_llm`, `owasp_agentic`, `owasp_agentic_threats`, `mitre_atlas`, `mitre_attack`), `trust_score`, `risk_score`, `remediation`, `approved`, `executed`, `monitored`, `sanitized`, `partial_coverage`, `inspection_failed`, `source_record`, `source_field`, `tainted_resources` (optional), `latency_ms` (optional), `policy_hash`, `config_hash`, `key_id`, `prev_hash`, `hash`, `sig`.
-
-Quick local test loop for the SOC Dashboard:
-```bash
-# Terminal 1: start Sandbox Tool Server
-cd /home/pranav/projects/sentinel-sandbox && uv run sentinel tools
-
-# Terminal 2: start ZeroTrust Broker on port 8201 (8200 is used by open-whispr-app on Pranav's desktop)
-cd /home/pranav/projects/zerotrust-ai
-SENTINEL_BROKER_PORT=8201 \
-SENTINEL_BROKER_TOKEN=$(cat /home/pranav/projects/sentinel-sandbox/.sentinel/broker.token) \
-SENTINEL_CATALOG_DIR=/home/pranav/projects/sentinel-sandbox/src/sentinel_sandbox/catalog \
-ZEROTRUST_DASHBOARD_PORT=8202 \
-uv run zerotrust-broker
-
-# Open http://127.0.0.1:8202 in browser, then run replay traffic to see live events:
-cd /home/pranav/projects/sentinel-sandbox && uv run sentinel check --broker http://127.0.0.1:8201/mcp --suite full --model replay
-```
