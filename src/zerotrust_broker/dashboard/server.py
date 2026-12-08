@@ -12,12 +12,13 @@ from typing import Any
 import anyio
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, StreamingResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from starlette.routing import Route
 
 from zerotrust_broker.dashboard.bus import RingBufferEventBus
 
 _STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
+_LOGO_PATH = _STATIC_INDEX.with_name("cerebras_logo.png")
 _DEFAULT_KEEPALIVE_S = 15.0
 
 
@@ -46,10 +47,13 @@ def build_dashboard_app(
         raise ValueError("keepalive_interval must be > 0")
 
     bus = _resolve_event_bus(event_bus)
-    index_html = _STATIC_INDEX.read_text(encoding="utf-8")
+    index_html = _STATIC_INDEX.read_text(encoding="utf-8").replace("__SOC_EVENT_WINDOW__", str(bus.capacity))
 
     async def index(_request: Request) -> HTMLResponse:
         return HTMLResponse(content=index_html, media_type="text/html; charset=utf-8")
+
+    async def logo(_request: Request) -> FileResponse:
+        return FileResponse(_LOGO_PATH, media_type="image/png")
 
     async def health(_request: Request) -> JSONResponse:
         return JSONResponse({"ok": True, "buffered_events": len(bus.snapshot())})
@@ -103,6 +107,7 @@ def build_dashboard_app(
     return Starlette(
         routes=[
             Route("/", index, methods=["GET"]),
+            Route("/assets/cerebras_logo.png", logo, methods=["GET"]),
             Route("/health", health, methods=["GET"]),
             Route("/api/snapshot", snapshot, methods=["GET"]),
             Route("/api/events", events, methods=["GET"]),

@@ -127,7 +127,7 @@ To avoid merge conflicts with docs/proposal work, keep P1 edits scoped to:
 Existing dashboard HTTP endpoints on port `8202` (`ZEROTRUST_DASHBOARD_PORT`):
 - `GET /` -> serves `dashboard/static/index.html`
 - `GET /health` -> `{"ok": true, "buffered_events": <int>}`
-- `GET /api/snapshot` -> JSON array of up to 500 buffered Audit Trail records (`RingBufferEventBus`)
+- `GET /api/snapshot` -> JSON array of buffered Audit Trail records, up to the configured capacity (2,000 by default)
 - `GET /api/events` -> Server-Sent Events (`text/event-stream`), replays snapshot then streams every live Audit Trail record as `data: <json>\n\n` with `: keepalive` every 15 s
 
 Each JSON event in `/api/snapshot` and `/api/events` contains:
