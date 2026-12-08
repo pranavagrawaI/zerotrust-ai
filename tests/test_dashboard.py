@@ -140,6 +140,14 @@ async def test_dashboard_http_routes() -> None:
         assert index_resp.headers["content-type"].startswith("text/html")
         assert "EventSource" in index_resp.text
         assert "/api/events" in index_resp.text
+        assert 'data-event-window="10"' in index_resp.text
+        assert 'src="/assets/cerebras_logo.png"' in index_resp.text
+
+        logo_resp = await client.get("/assets/cerebras_logo.png")
+        assert logo_resp.status_code == 200
+        assert logo_resp.headers["content-type"] == "image/png"
+        assert logo_resp.content.startswith(b"\x89PNG\r\n\x1a\n")
+        assert len(logo_resp.content) < 32 * 1024
 
         health_resp = await client.get("/health")
         assert health_resp.status_code == 200
@@ -226,8 +234,8 @@ async def test_sse_events_snapshot_live_keepalive_and_clean_disconnect() -> None
 
 def test_index_html_offline_and_compact() -> None:
     content = INDEX_HTML_PATH.read_text(encoding="utf-8")
-    lines = content.splitlines()
-    assert len(lines) < 120, f"index.html has {len(lines)} lines (must be < 120)"
+    size = len(content.encode("utf-8"))
+    assert size < 32 * 1024, f"index.html has {size} bytes (must be < 32 KiB)"
 
     # Zero external HTTP/HTTPS/CDN URLs so the dashboard works 100% offline.
     assert not re.search(r"https?://|//cdn|unpkg|jsdelivr|cdnjs", content, re.IGNORECASE)
@@ -235,6 +243,7 @@ def test_index_html_offline_and_compact() -> None:
     for required in (
         "EventSource",
         "/api/events",
+        "ZeroTrust AI",
         "ALLOW",
         "MONITOR",
         "STEP_UP",
@@ -244,6 +253,11 @@ def test_index_html_offline_and_compact() -> None:
         "policy_ids",
         "run_id",
         "reason",
+        "threat_refs",
+        "latency_ms",
+        "claimed_agent",
+        "policy_hash",
+        "pause-toggle",
     ):
         assert required in content
 

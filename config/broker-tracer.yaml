@@ -37,4 +37,4 @@ pipeline:
   event_bus:
     type: ring_buffer_sse
     params:
-      capacity: 500
+      capacity: 2000
