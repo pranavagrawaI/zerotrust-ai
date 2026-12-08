@@ -336,4 +336,5 @@ LICENSE                       Apache License 2.0
 - Licensed under the [Apache License 2.0](LICENSE).
 - Runtime and ONNX dependencies from [pyproject.toml](pyproject.toml): `mcp`, `pydantic`, `pyyaml`, `starlette`, `uvicorn`, `httpx`, `cryptography`, `onnxruntime`, `tokenizers`, and `numpy`. Build-time model quantization uses `onnx` and `huggingface-hub`.
 - Uses the open-weight classifier [Horizon-Labs/prompt-injection-guard-small](https://huggingface.co/Horizon-Labs/prompt-injection-guard-small) (pinned commit `b8913c48ad49cc55f5bd021410ea9af57583d937`, quantized to QUInt8 ONNX via [scripts/prepare_onnx_model.py](scripts/prepare_onnx_model.py)).
+- AI-assisted coding tools (including Anthropic Claude, OpenAI Codex, and Google Gemini) were used by Team Cerebras (Anirudh Pal and Pranav Agrawal) to assist with implementation, adversarial red-teaming, test generation, and documentation. All architecture decisions, policies, and code were reviewed, verified, and are owned by the team.
 - Reference evaluation environment: Sentinel Sandbox (Techfest IIT Bombay and Zscaler).

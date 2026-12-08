@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Single-command ZeroTrust AI end-to-end demo reproduction:
-#   1. Starts Sentinel Sandbox Tool Server (:8100 / :8101 / :8102 by default)
-#   2. Starts ZeroTrust Broker (:8201 by default to avoid host port 8200 collisions)
+#   1. Starts Sentinel Sandbox Tool Server (:8130 / :8131 / :8132 by default)
+#   2. Starts ZeroTrust Broker (:8230 by default, SOC Dashboard :8232) to avoid host port collisions
 #   3. Runs `sentinel check --suite <bronze|full> --model replay`
 #   4. Verifies the signed, hash-chained Ed25519 Audit Trail (`zerotrust-audit verify`)
 #   5. Runs `sentinel audit test` (tamper detection + runner call coverage)
