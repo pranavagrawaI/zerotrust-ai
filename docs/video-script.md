@@ -24,7 +24,7 @@ Word counts assume about 150 spoken words per minute. *Italic lines* are on-scre
 
 *Title card: "ZeroTrust AI: an inline security Broker for enterprise AI agents", team name, member names.*
 
-> We're [team name]: [Name], [Name] and [Name]. Enterprise AI agents now read email, tickets and HR records, and then act on what they read. Anyone who can write into that data can give the agent instructions. We built ZeroTrust AI, a Broker that checks every tool call an agent makes before and after it runs.
+> We're Team Cerebras, I'm Anirudh and I am Pranav. Enterprise AI agents now read sensitive emails, tickets and HR records, and then act on what they read. Anyone who can write into that data can give the agent instructions. We built a Broker that checks every tool call an agent makes before and after it runs to ensure that there is no security breach.
 
 ## Scene 2 · The threat (0:20–1:00) · Terminal
 
