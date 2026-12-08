@@ -294,10 +294,10 @@ The Broker is a standalone Python 3.12 package (`zerotrust_broker`) built direct
 
 #figure(
   box(
-    width: 95%,
+    width: 82%,
     stroke: 0.5pt + rule-hairline,
     radius: 2pt,
-    inset: 4pt,
+    inset: 3pt,
     fill: white,
     image("architecture-diagram.svg", width: 100%),
   ),
@@ -308,7 +308,7 @@ The Broker is a standalone Python 3.12 package (`zerotrust_broker`) built direct
 
 = Multi-layer threat detection methodology
 
-Relying on a single classifier or a single Taint flag fails against either subtle phrasing or benign multi-step workflows. Our Broker chains four complementary detection layers so no single evasion breaks security and no single noisy signal causes false blocks.
+Relying on a single classifier or a single Taint flag fails against either subtle phrasing or benign multi-step workflows. Our Broker chains four complementary detection layers so no single evasion breaks security and no single mid-confidence signal causes false blocks.
 
 == Local QUInt8 ONNX Output Sanitization (`inspect()`)
 
